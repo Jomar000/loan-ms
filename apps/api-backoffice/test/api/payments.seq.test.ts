@@ -854,6 +854,33 @@ describe('Payment and collection API', () => {
             dueDate: passedInstallmentDueDate,
             status: 'PASS',
         })
+        for (const path of [
+            `/api/collections/date/${passedInstallmentDueDate}`,
+            `/api/collections/borrower/${borrowerPublicId}`,
+        ]) {
+            const response = await getTestingRequest(path, {
+                cookie: ownerCookie,
+            })
+            expect(response.status).toBe(200)
+            const json = await response.json<
+                TApiResponseOk<
+                    {
+                        loanPublicId: string
+                        dueDate: string
+                        status: string
+                        remainingAmountMinor: number
+                    }[]
+                >
+            >()
+            expect(json.data).toContainEqual(
+                expect.objectContaining({
+                    loanPublicId: publicId,
+                    dueDate: passedInstallmentDueDate,
+                    status: 'PASS',
+                    remainingAmountMinor: 60_000,
+                }),
+            )
+        }
         expect(
             await db
                 .select({ id: dbSchema.loanCollectionPass.id })

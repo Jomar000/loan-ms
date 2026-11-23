@@ -5,6 +5,7 @@ import {
 } from '@tanstack/svelte-query'
 
 import { createTenantKey } from '$lib/states/session/tenant'
+import { REVALIDATE_ON_ACTIVATION_QUERY_OPTIONS } from '$lib/utilities/realtimeQuery'
 import {
     createPayment,
     fetchCollectionsForBorrower,
@@ -58,6 +59,7 @@ export function createCollectionsBorrowerQuery(
     options: { readonly borrowerPublicId: string },
 ) {
     return createQuery(() => ({
+        ...REVALIDATE_ON_ACTIVATION_QUERY_OPTIONS,
         enabled: Boolean(scope.organizationSlug && options.borrowerPublicId),
         queryKey: createTenantKey(
             scope.organizationSlug,

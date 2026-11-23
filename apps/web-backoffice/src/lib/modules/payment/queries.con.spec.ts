@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     })),
     invalidateQueries: vi.fn(async () => undefined),
     quotePayment: vi.fn(async () => ({ amountAllocatedMinor: 14_000 })),
+    passLoanInstallment: vi.fn(async () => ({ publicId: 'installment-id' })),
     reversePayment: vi.fn(async () => ({ publicId: 'payment-id' })),
 }))
 
@@ -26,6 +27,7 @@ vi.mock('./api', () => mocks)
 import {
     createCollectionsDateQuery,
     createCollectionsBorrowerQuery,
+    createLoanPassMutation,
     createPaymentCreateMutation,
     createPaymentListQuery,
     createPaymentReverseMutation,
@@ -112,8 +114,9 @@ describe('Payment query utilities', () => {
     it.each([
         createPaymentCreateMutation,
         createPaymentReverseMutation,
+        createLoanPassMutation,
     ])(
-        'refreshes each affected tenant cache once after posting or reversing',
+        'refreshes each affected tenant cache once after posting, reversing, or recording PASS',
         async (factory) => {
             const create = factory({
                 organizationSlug: 'alpha',
@@ -128,7 +131,9 @@ describe('Payment query utilities', () => {
             expect(
                 factory === createPaymentCreateMutation
                     ? mocks.createPayment
-                    : mocks.reversePayment,
+                    : factory === createPaymentReverseMutation
+                      ? mocks.reversePayment
+                      : mocks.passLoanInstallment,
             ).toHaveBeenCalledWith({ amountReceivedMinor: 14_000 })
             const families = [
                 'borrower',

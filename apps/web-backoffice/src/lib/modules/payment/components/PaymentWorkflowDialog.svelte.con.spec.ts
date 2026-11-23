@@ -220,93 +220,80 @@ describe('Payment workflow dialog', () => {
             .toBeEnabled()
     })
 
-    it.each([
-        'dates',
-        'range',
-    ])(
-        'covers five daily installments with one 500-peso payment using %s',
-        async (mode) => {
-            mocks.quote.mockClear()
-            mocks.create.mockClear()
-            const collection: CollectionItem = {
-                amountDueMinor: 10_000,
-                amountPaidMinor: 0,
-                borrowerName: '__TEST-Coverage Borrower',
-                borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
-                dueDate: '2026-10-04',
-                installmentNumber: 1,
-                loanInstallmentPublicId: '019936e2-b837-7000-8000-000000000201',
-                loanNumber: '__TEST-LN-coverage',
-                loanPublicId: '019936e2-b837-7000-8000-000000000101',
-                loanStatus: 'ACTIVE',
-                paymentFrequency: 'DAILY',
-                remainingAmountMinor: 10_000,
-                status: 'UPCOMING',
-            }
-            const screen = await render(PaymentWorkflowDialog, {
-                props: {
-                    collection,
-                    loanPublicId: collection.loanPublicId,
-                    open: true,
-                },
-            })
-            await screen.getByLabelText('Date selection').selectOptions(mode)
-            if (mode === 'dates') {
-                for (const date of [
-                    '04',
-                    '05',
-                    '06',
-                    '07',
-                    '08',
-                ]) {
-                    await screen
-                        .getByRole('checkbox', {
-                            name: `Cover 2026-10-${date}`,
-                        })
-                        .click()
-                }
-            } else {
-                await screen.getByLabelText('Cover from').fill('2026-10-04')
-                await screen.getByLabelText('Cover through').fill('2026-10-08')
-            }
-            await expect
-                .element(screen.getByRole('status'))
-                .toHaveTextContent('5 installment dates selected')
+    it('covers five daily installments with one 500-peso payment using multiple dates', async () => {
+        mocks.quote.mockClear()
+        mocks.create.mockClear()
+        const collection: CollectionItem = {
+            amountDueMinor: 10_000,
+            amountPaidMinor: 0,
+            borrowerName: '__TEST-Coverage Borrower',
+            borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
+            dueDate: '2026-10-04',
+            installmentNumber: 1,
+            loanInstallmentPublicId: '019936e2-b837-7000-8000-000000000201',
+            loanNumber: '__TEST-LN-coverage',
+            loanPublicId: '019936e2-b837-7000-8000-000000000101',
+            loanStatus: 'ACTIVE',
+            paymentFrequency: 'DAILY',
+            remainingAmountMinor: 10_000,
+            status: 'UPCOMING',
+        }
+        const screen = await render(PaymentWorkflowDialog, {
+            props: {
+                collection,
+                loanPublicId: collection.loanPublicId,
+                open: true,
+            },
+        })
+        await screen.getByLabelText('Date selection').selectOptions('dates')
+        for (const date of [
+            '04',
+            '05',
+            '06',
+            '07',
+            '08',
+        ]) {
             await screen
-                .getByRole('button', { name: 'Use selected total' })
+                .getByRole('checkbox', {
+                    name: `Cover 2026-10-${date}`,
+                })
                 .click()
-            await expect
-                .element(screen.getByLabelText('Amount received (PHP)'))
-                .toHaveValue(500)
-            await screen
-                .getByRole('button', { name: 'Calculate allocation' })
-                .click()
-            const expected = {
-                amountReceivedMinor: 50_000,
-                coveredDates: [
-                    '2026-10-04',
-                    '2026-10-05',
-                    '2026-10-06',
-                    '2026-10-07',
-                    '2026-10-08',
-                ],
-            }
-            expect(mocks.quote).toHaveBeenCalledWith(
-                expect.objectContaining(expected),
+        }
+        await expect
+            .element(screen.getByRole('status'))
+            .toHaveTextContent('5 installment dates selected')
+        await screen.getByRole('button', { name: 'Use selected total' }).click()
+        await expect
+            .element(screen.getByLabelText('Amount received (PHP)'))
+            .toHaveValue(500)
+        await screen
+            .getByRole('button', { name: 'Calculate allocation' })
+            .click()
+        const expected = {
+            amountReceivedMinor: 50_000,
+            coveredDates: [
+                '2026-10-04',
+                '2026-10-05',
+                '2026-10-06',
+                '2026-10-07',
+                '2026-10-08',
+            ],
+        }
+        expect(mocks.quote).toHaveBeenCalledWith(
+            expect.objectContaining(expected),
+        )
+        await screen.getByRole('button', { name: 'Post payment' }).click()
+        expect(mocks.create).toHaveBeenCalledWith(
+            expect.objectContaining(expected),
+        )
+        await expect
+            .element(
+                screen.getByRole('region', {
+                    name: 'Covered installment dates',
+                }),
             )
-            await screen.getByRole('button', { name: 'Post payment' }).click()
-            expect(mocks.create).toHaveBeenCalledWith(
-                expect.objectContaining(expected),
-            )
-            await expect
-                .element(
-                    screen.getByRole('region', {
-                        name: 'Covered installment dates',
-                    }),
-                )
-                .toBeVisible()
-        },
-    )
+            .toBeVisible()
+    })
 
     it('uses one selected installment date as the payment date', async () => {
         mocks.quote.mockClear()

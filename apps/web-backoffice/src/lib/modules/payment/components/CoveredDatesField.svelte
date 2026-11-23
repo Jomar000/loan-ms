@@ -6,6 +6,7 @@
     import { Input } from '@loanms/ui/components/input'
     import * as NativeSelect from '@loanms/ui/components/native-select'
     import { Spinner } from '@loanms/ui/components/spinner'
+    import { untrack } from 'svelte'
 
     import {
         formatCurrency,
@@ -46,8 +47,6 @@
     ///////////////
 
     let mode = $state('automatic')
-    let rangeFrom = $state('')
-    let rangeTo = $state('')
     let singleDate = $state('')
 
     /////////////////
@@ -79,10 +78,26 @@
         },
         {
             get borrowerPublicId() {
-                return mode === 'automatic' ? '' : borrowerPublicId
+                return borrowerPublicId
             },
         },
     )
+
+    /////////////////
+    // 08. Effects //
+    /////////////////
+
+    $effect(() => {
+        if (
+            mode === 'automatic' ||
+            !scheduleQuery.data ||
+            scheduleQuery.isError
+        )
+            return
+        // Reconcile bound dates and invalidate any quote when the server schedule changes.
+        const currentSchedule = schedule
+        untrack(() => reconcileSelection(currentSchedule))
+    })
 
     //////////////////
     // 09. Handlers //
@@ -91,8 +106,6 @@
     function handleModeChange(event: Event) {
         if (disabled) return
         mode = (event.currentTarget as HTMLSelectElement).value
-        rangeFrom = ''
-        rangeTo = ''
         singleDate = ''
         value = mode === 'automatic' ? undefined : []
         onchange()
@@ -120,18 +133,6 @@
         onchange()
     }
 
-    function handleRangeFrom(event: Event) {
-        if (disabled) return
-        rangeFrom = (event.currentTarget as HTMLInputElement).value
-        updateRange()
-    }
-
-    function handleRangeTo(event: Event) {
-        if (disabled) return
-        rangeTo = (event.currentTarget as HTMLInputElement).value
-        updateRange()
-    }
-
     /////////////////
     // 10. Helpers //
     /////////////////
@@ -144,17 +145,13 @@
         )
     }
 
-    function updateRange() {
-        value =
-            rangeFrom && rangeTo && rangeFrom <= rangeTo
-                ? available
-                      .filter(
-                          (item) =>
-                              item.dueDate >= rangeFrom &&
-                              item.dueDate <= rangeTo,
-                      )
-                      .map((item) => item.dueDate)
-                : []
+    function reconcileSelection(currentSchedule: CollectionItem[]) {
+        const dates = mode === 'single' ? [singleDate] : (value ?? [])
+        value = dates.filter((date) =>
+            currentSchedule.some(
+                (item) => item.dueDate === date && isPayable(item),
+            ),
+        )
         onchange()
     }
 </script>
@@ -181,7 +178,6 @@
             <NativeSelect.Option value="dates"
                 >Select multiple dates</NativeSelect.Option
             >
-            <NativeSelect.Option value="range">Date range</NativeSelect.Option>
         </NativeSelect.Root>
     </Field.Field>
     {#if mode === 'automatic'}
@@ -195,7 +191,7 @@
             Skipped daily dates are recorded as PASS; pay each selected balance
             in full.
         </Field.Description>
-        {#if scheduleQuery.isPending}
+        {#if scheduleQuery.isPending || scheduleQuery.isFetching}
             <p
                 class="flex items-center gap-2 text-sm text-muted-foreground"
                 role="status"
@@ -238,38 +234,6 @@
                 <Field.Description class="text-xs">
                     Choose an unpaid installment date. This date will also be
                     used as the payment date and period covered.
-                </Field.Description>
-            {:else if mode === 'range'}
-                <div class="grid grid-cols-2 gap-3">
-                    <Field.Field class="min-w-0 gap-1.5">
-                        <Field.Label for="coverage-from">Cover from</Field.Label
-                        >
-                        <Input
-                            id="coverage-from"
-                            type="date"
-                            value={rangeFrom}
-                            {disabled}
-                            oninput={handleRangeFrom}
-                            required
-                        />
-                    </Field.Field>
-                    <Field.Field class="min-w-0 gap-1.5">
-                        <Field.Label for="coverage-to"
-                            >Cover through</Field.Label
-                        >
-                        <Input
-                            id="coverage-to"
-                            type="date"
-                            value={rangeTo}
-                            {disabled}
-                            oninput={handleRangeTo}
-                            required
-                        />
-                    </Field.Field>
-                </div>
-                <Field.Description class="text-xs">
-                    Past ranges are allowed. Only unpaid installment dates in
-                    the selected range will be included.
                 </Field.Description>
             {/if}
             <div

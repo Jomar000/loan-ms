@@ -324,16 +324,16 @@ describe('financial workflow responsive verification', () => {
                 screen.getByLabelText('Date selection').element(),
                 screen.getByLabelText('Payment method').element(),
             )
-            await screen.getByLabelText('Date selection').selectOptions('range')
-            await screen.getByLabelText('Cover from').fill('2026-10-04')
-            await screen.getByLabelText('Cover through').fill('2026-10-08')
+            await screen
+                .getByLabelText('Date selection')
+                .selectOptions('single')
+            await screen.getByLabelText('Installment date').fill('2026-10-04')
             expectElementsFitViewport(
-                screen.getByLabelText('Cover from').element(),
-                screen.getByLabelText('Cover through').element(),
+                screen.getByLabelText('Installment date').element(),
             )
             await expect
                 .element(screen.getByRole('status'))
-                .toHaveTextContent('5 installment dates selected')
+                .toHaveTextContent('1 installment dates selected')
             await screen.getByLabelText('Date selection').selectOptions('dates')
             expectElementsFitViewport(
                 screen

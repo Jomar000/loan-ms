@@ -90,7 +90,10 @@ export async function fetchCollectionsForBorrower(
         borrowerPublicId,
     })
     const responseJson = await (
-        await collectionsClient.borrower[':borrowerPublicId'].$get({ param })
+        await collectionsClient.borrower[':borrowerPublicId'].$get(
+            { param },
+            { init: { cache: 'no-store' } },
+        )
     ).json()
     if (!responseJson.success) throw new Error(responseJson.error.message)
     return responseJson.data
