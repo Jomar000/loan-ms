@@ -1,6 +1,10 @@
-import { and, count, desc, eq, inArray, lt, notInArray } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm'
 
 import { getActiveOrganizationId } from '../utilities/helpers.js'
+import {
+    isPassedInstallment,
+    passInstallmentPredicate,
+} from './installmentStatus.js'
 import {
     readRuntimeSystemSettings,
     type TRuntimeSystemSettings,
@@ -52,14 +56,22 @@ export function countMissedInstallments(
         amountDueMinor: number
         amountPaidMinor: number
         dueDate: string
+        manualPass?: number
         status: string
     }[],
     asOfDate: string,
+    paymentFrequency = 'DAILY',
 ) {
     return installments.filter(
         (installment) =>
             installment.dueDate < asOfDate &&
             installment.amountPaidMinor < installment.amountDueMinor &&
+            !isPassedInstallment(
+                installment,
+                installments,
+                asOfDate,
+                paymentFrequency,
+            ) &&
             ![
                 'PAID',
                 'WAIVED',
@@ -76,6 +88,8 @@ export function borrowerTagRecalculationStatements(input: {
     historyPublicId: string
     now: number
     organizationId: string
+    guardPaymentPublicId?: string
+    guardCashTransactionPublicId?: string
 }) {
     if (!input.enabled) return []
     return [
@@ -85,7 +99,9 @@ export function borrowerTagRecalculationStatements(input: {
                  SET system_payment_tag = ?,
                      payment_tag = CASE WHEN payment_tag_source = 'SYSTEM' THEN ? ELSE payment_tag END,
                      payment_tag_updated_at = ?, updated_by_user_id = ?, updated_at = ?
-                 WHERE organization_id = ? AND id = ? AND system_payment_tag <> ?`,
+                 WHERE organization_id = ? AND id = ? AND system_payment_tag <> ?
+                   AND (? IS NULL OR EXISTS (SELECT 1 FROM payment WHERE organization_id = ? AND public_id = ?))
+                   AND (? IS NULL OR EXISTS (SELECT 1 FROM cash_transaction WHERE organization_id = ? AND public_id = ?))`,
             )
             .bind(
                 input.calculatedTag,
@@ -96,6 +112,12 @@ export function borrowerTagRecalculationStatements(input: {
                 input.organizationId,
                 input.borrowerId,
                 input.calculatedTag,
+                input.guardPaymentPublicId ?? null,
+                input.organizationId,
+                input.guardPaymentPublicId ?? null,
+                input.guardCashTransactionPublicId ?? null,
+                input.organizationId,
+                input.guardCashTransactionPublicId ?? null,
             ),
         input.database
             .prepare(
@@ -175,6 +197,7 @@ export async function readBorrowerPaymentTagDetails(
                     eq(loanInstallment.organizationId, organizationId),
                     eq(loanInstallment.loanId, activeLoan.id),
                     lt(loanInstallment.dueDate, asOfDate),
+                    sql`NOT ${sql.raw(passInstallmentPredicate)}`,
                     notInArray(loanInstallment.status, [
                         'PAID',
                         'WAIVED',

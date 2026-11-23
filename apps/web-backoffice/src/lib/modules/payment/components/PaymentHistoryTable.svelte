@@ -186,7 +186,7 @@
                 <span
                     class="block text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
-                    From date
+                    Payment date from
                 </span>
 
                 <Input
@@ -202,7 +202,7 @@
                 <span
                     class="block text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
-                    To date
+                    Payment date to
                 </span>
 
                 <Input
@@ -221,9 +221,9 @@
         >
             <span class="sr-only">Loading payment history</span>
             <div
-                class="grid shrink-0 grid-cols-10 gap-3 border-b border-zinc-100 px-3 pb-2 dark:border-zinc-800"
+                class="grid shrink-0 grid-cols-9 gap-3 border-b border-zinc-100 px-3 pb-2 dark:border-zinc-800"
             >
-                {#each [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as column (column)}
+                {#each [0, 1, 2, 3, 4, 5, 6, 7, 8] as column (column)}
                     <Skeleton class="h-4 w-full rounded-sm" />
                 {/each}
             </div>
@@ -278,7 +278,7 @@
         </div>
     {:else}
         <div class="min-h-0 table-scroll flex-1">
-            <Table.Root class="min-w-295 text-xs">
+            <Table.Root class="min-w-330 text-xs">
                 <Table.Caption class="sr-only"
                     >Payment history for this borrower</Table.Caption
                 >
@@ -291,7 +291,7 @@
                         <Table.Head
                             class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                         >
-                            Date
+                            Covered date
                         </Table.Head>
                         <Table.Head
                             class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
@@ -306,22 +306,17 @@
                         <Table.Head
                             class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                         >
-                            Period covered
+                            Payment date
+                        </Table.Head>
+                        <Table.Head
+                            class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
+                        >
+                            Notes
                         </Table.Head>
                         <Table.Head
                             class="h-9 px-3 text-right text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                         >
                             Amount paid
-                        </Table.Head>
-                        <Table.Head
-                            class="h-9 px-3 text-right text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
-                        >
-                            Allocated
-                        </Table.Head>
-                        <Table.Head
-                            class="h-9 px-3 text-right text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
-                        >
-                            Partial credit
                         </Table.Head>
                         <Table.Head
                             class="h-9 px-3 text-right text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
@@ -348,7 +343,7 @@
                             <Table.Cell
                                 class="h-11 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-zinc-700 dark:text-zinc-300"
                             >
-                                {formatNumericDate(payment.paymentDate)}
+                                {formatPeriodCovered(payment.allocations)}
                             </Table.Cell>
                             <Table.Cell
                                 class="h-11 max-w-40 truncate px-3 py-1.5 font-mono text-[11px] font-medium text-zinc-700 dark:text-zinc-300"
@@ -366,24 +361,18 @@
                             <Table.Cell
                                 class="h-11 min-w-48 px-3 py-1.5 text-xs text-zinc-600 dark:text-zinc-400"
                             >
-                                {formatPeriodCovered(payment.allocations)}
+                                {formatNumericDate(payment.paymentDate)}
                             </Table.Cell>
                             <Table.Cell
-                                class="h-11 px-3 py-1.5 text-right font-mono text-xs font-semibold text-zinc-950 tabular-nums dark:text-zinc-100"
+                                class="h-11 max-w-56 truncate px-3 py-1.5 text-xs text-zinc-600 dark:text-zinc-400"
+                                title={payment.notes ?? undefined}
                             >
-                                {formatCurrency(payment.amountReceivedMinor)}
+                                {payment.notes || '—'}
                             </Table.Cell>
                             <Table.Cell
                                 class="h-11 px-3 py-1.5 text-right font-mono text-xs font-medium text-zinc-700 tabular-nums dark:text-zinc-300"
                             >
                                 {formatCurrency(payment.amountAllocatedMinor)}
-                            </Table.Cell>
-                            <Table.Cell
-                                class="h-11 px-3 py-1.5 text-right font-mono text-xs font-medium text-zinc-700 tabular-nums dark:text-zinc-300"
-                            >
-                                {formatCurrency(
-                                    payment.partialPaymentCreditAfterPaymentMinor,
-                                )}
                             </Table.Cell>
                             <Table.Cell
                                 class="h-11 px-3 py-1.5 text-right font-mono text-xs font-semibold text-zinc-950 tabular-nums dark:text-zinc-100"
@@ -402,6 +391,7 @@
                                         onclick={() => openReversal(payment)}
                                         size="sm"
                                         variant="outline"
+                                        aria-label={`Reverse payment ${payment.paymentNumber}`}
                                     >
                                         Reverse
                                     </Button>

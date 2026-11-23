@@ -55,7 +55,7 @@ export type LoanQuote = {
 export type LoanCreateInput = LoanQuoteInput & { idempotencyKey: string }
 
 export type LoanInstallmentStatus =
-    'OVERDUE' | 'PAID' | 'PARTIAL' | 'UPCOMING' | 'WAIVED'
+    'OVERDUE' | 'PAID' | 'PARTIAL' | 'PASS' | 'UPCOMING' | 'WAIVED'
 
 export type LoanFormulaSnapshot = {
     fixedInterestAmountMinor: number | null
@@ -98,6 +98,7 @@ export type LoanListItem = {
     loanNumber: string
     loanProductPublicId: string
     partialPaymentCreditMinor: number
+    passDays?: number
     principalMinor: number
     publicId: string
     releaseDate: string | null
@@ -113,6 +114,7 @@ export type Loan = LoanListItem & {
     actualOutstandingBalanceMinor: number
     approvedAt: string | null
     approvedByUserPublicId: string | null
+    borrowerName?: string
     installments: LoanInstallment[]
 }
 

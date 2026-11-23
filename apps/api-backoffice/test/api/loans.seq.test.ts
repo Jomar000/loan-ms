@@ -198,6 +198,12 @@ describe('Loan origination API', () => {
             `/api/loans/read/${loanPublicId}`,
             { cookie: ownerCookie },
         )
+        const detailJson = await detail.json<
+            TApiResponseOk<{
+                borrowerName: string
+                borrowerPublicId: string
+            }>
+        >()
         const list = await queryTestingRequest(
             '/api/loans/readMany',
             { filters: { borrowerPublicId } },
@@ -280,6 +286,10 @@ describe('Loan origination API', () => {
         )
         expect(secondRelease.status).toBe(409)
         expect(detail.status).toBe(200)
+        expect(detailJson.data).toMatchObject({
+            borrowerName: '__TEST LOAN BORROWER',
+            borrowerPublicId,
+        })
         expect(list.status).toBe(200)
         expect(listJson.data).toEqual(
             expect.arrayContaining([
@@ -297,7 +307,7 @@ describe('Loan origination API', () => {
         'WEEKLY',
         'MONTHLY',
     ] as const)(
-        'starts %s collection one period after actual cash release',
+        'preserves the selected %s first collection date through cash release',
         async (paymentFrequency) => {
             const db = dbClient(env.LOANMSBOFC_D1)
             const [profile] = await db
@@ -358,8 +368,7 @@ describe('Loan origination API', () => {
                     installments: { dueDate: string }[]
                 }>
             >()
-            const estimatedFirstDate =
-                paymentFrequency === 'WEEKLY' ? '2026-10-16' : '2026-11-09'
+            const estimatedFirstDate = input.firstPaymentDate
             expect(quoteJson.data.firstPaymentDate).toBe(estimatedFirstDate)
             expect(quoteJson.data.installments[0]?.dueDate).toBe(
                 estimatedFirstDate,
@@ -395,22 +404,9 @@ describe('Loan origination API', () => {
                 }>
             >()
             const releaseDate = released.data.releaseDate
-            const date = new Date(`${releaseDate}T00:00:00.000Z`)
-            const collectionDate = new Date(date)
-            if (paymentFrequency === 'WEEKLY') {
-                collectionDate.setUTCDate(date.getUTCDate() + 7)
-            } else {
-                collectionDate.setUTCDate(1)
-                collectionDate.setUTCMonth(date.getUTCMonth() + 1)
-                const lastDay = new Date(
-                    Date.UTC(
-                        collectionDate.getUTCFullYear(),
-                        collectionDate.getUTCMonth() + 1,
-                        0,
-                    ),
-                ).getUTCDate()
-                collectionDate.setUTCDate(Math.min(date.getUTCDate(), lastDay))
-            }
+            const collectionDate = new Date(
+                `${input.firstPaymentDate}T00:00:00.000Z`,
+            )
             const firstPaymentDate = collectionDate.toISOString().slice(0, 10)
             const finalDate = new Date(collectionDate)
             if (paymentFrequency === 'WEEKLY') {

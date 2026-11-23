@@ -63,7 +63,8 @@ export const borrowerTagPolicySchema = z
 const systemSettingsDataSchema = z
     .object({
         allowAdvancePayments: z.boolean(),
-        allowPartialPayments: z.boolean(),
+        // Retain the legacy field for existing clients; this product only accepts whole installments.
+        allowPartialPayments: z.boolean().transform((): boolean => false),
         borrowerTagPolicy: borrowerTagPolicySchema,
         defaultLoanProductPublicId: z.uuid().nullable(),
         defaultPaymentFrequency: paymentFrequencySchema,

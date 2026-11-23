@@ -1,6 +1,16 @@
 import { AppError, catalog, defineError } from '@loanms/errors'
 import * as borrowerValidator from '@loanms/validator/backoffice/borrower'
-import { and, asc, count as countFn, desc, eq, like, ne, or } from 'drizzle-orm'
+import {
+    and,
+    asc,
+    count as countFn,
+    desc,
+    eq,
+    inArray,
+    like,
+    ne,
+    or,
+} from 'drizzle-orm'
 import { Hono } from 'hono'
 import type { ApplyGlobalResponse } from 'hono/client'
 import { v7 as uuidv7 } from 'uuid'
@@ -66,7 +76,7 @@ const borrowerArchiveConflict = defineError(
 const borrowerDeleteConflict = defineError(
     'BORROWER_DELETE_CONFLICT',
     'CONFLICT',
-    'Borrowers with loans, documents, payments, or payment history cannot be deleted. Archive this borrower instead.',
+    'Borrowers can only be deleted when every linked loan is fully paid and there are no linked renewals or documents.',
 )
 const paymentTagUpdateConflict = defineError(
     'BORROWER_PAYMENT_TAG_UPDATE_CONFLICT',
@@ -669,18 +679,438 @@ export const borrowersRoute = new Hono<THonoInstance>()
             if (!existing) throw new AppError(borrowerNotFound)
 
             const organizationId = getActiveOrganizationId(ctx)
-            const database = ctx.get('dbClient').$client
+            const db = ctx.get('dbClient')
+            const {
+                borrower,
+                borrowerDocument,
+                borrowerPaymentTagHistory,
+                capitalTransaction,
+                cashTransaction,
+                loan,
+                loanInstallment,
+                loanRenewal,
+                payment,
+                paymentAllocation,
+            } = ctx.get('dbSchema')
+            const [borrowerRow] = await db
+                .select({ id: borrower.id })
+                .from(borrower)
+                .where(
+                    and(
+                        eq(borrower.organizationId, organizationId),
+                        eq(borrower.publicId, publicId),
+                    ),
+                )
+                .limit(1)
+            if (!borrowerRow) throw new AppError(borrowerNotFound)
+
+            const [
+                loans,
+                renewals,
+                documents,
+            ] = await Promise.all([
+                db
+                    .select({
+                        expectedCompletionDate: loan.expectedCompletionDate,
+                        firstPaymentDate: loan.firstPaymentDate,
+                        id: loan.id,
+                        loanNumber: loan.loanNumber,
+                        principalAmountMinor: loan.principalAmountMinor,
+                        publicId: loan.publicId,
+                        releaseDate: loan.releaseDate,
+                        status: loan.status,
+                        totalPayableAmountMinor: loan.totalPayableAmountMinor,
+                    })
+                    .from(loan)
+                    .where(
+                        and(
+                            eq(loan.organizationId, organizationId),
+                            eq(loan.borrowerId, borrowerRow.id),
+                        ),
+                    ),
+                db
+                    .select({ id: loanRenewal.id })
+                    .from(loanRenewal)
+                    .where(
+                        and(
+                            eq(loanRenewal.organizationId, organizationId),
+                            eq(loanRenewal.borrowerId, borrowerRow.id),
+                        ),
+                    )
+                    .limit(1),
+                db
+                    .select({ id: borrowerDocument.id })
+                    .from(borrowerDocument)
+                    .where(
+                        and(
+                            eq(borrowerDocument.organizationId, organizationId),
+                            eq(borrowerDocument.borrowerId, borrowerRow.id),
+                        ),
+                    )
+                    .limit(1),
+            ])
+            if (
+                documents.length > 0 ||
+                renewals.length > 0 ||
+                loans.some((linkedLoan) => linkedLoan.status !== 'FULLY_PAID')
+            ) {
+                throw new AppError(borrowerDeleteConflict)
+            }
+
+            const loanIds = loans.map((linkedLoan) => linkedLoan.id)
+            const [
+                installments,
+                payments,
+                cashTransactions,
+                paymentTagHistory,
+            ] = await Promise.all([
+                db
+                    .select({
+                        amountDueMinor: loanInstallment.amountDueMinor,
+                        dueDate: loanInstallment.dueDate,
+                        id: loanInstallment.id,
+                        installmentNumber: loanInstallment.installmentNumber,
+                        status: loanInstallment.status,
+                    })
+                    .from(loanInstallment)
+                    .where(
+                        and(
+                            eq(loanInstallment.organizationId, organizationId),
+                            inArray(loanInstallment.loanId, loanIds),
+                        ),
+                    ),
+                db
+                    .select({
+                        amountAllocatedMinor: payment.amountAllocatedMinor,
+                        amountReceivedMinor: payment.amountReceivedMinor,
+                        id: payment.id,
+                        paymentDate: payment.paymentDate,
+                        paymentMethod: payment.paymentMethod,
+                        paymentNumber: payment.paymentNumber,
+                        status: payment.status,
+                    })
+                    .from(payment)
+                    .where(
+                        and(
+                            eq(payment.organizationId, organizationId),
+                            inArray(payment.loanId, loanIds),
+                        ),
+                    ),
+                db
+                    .select({
+                        amountMinor: cashTransaction.amountMinor,
+                        id: cashTransaction.id,
+                        transactionType: cashTransaction.transactionType,
+                    })
+                    .from(cashTransaction)
+                    .where(
+                        and(
+                            eq(cashTransaction.organizationId, organizationId),
+                            inArray(cashTransaction.loanId, loanIds),
+                        ),
+                    ),
+                db
+                    .select({
+                        id: borrowerPaymentTagHistory.id,
+                        paymentTag: borrowerPaymentTagHistory.paymentTag,
+                        paymentTagOverrideReason:
+                            borrowerPaymentTagHistory.overrideReason,
+                        paymentTagSource:
+                            borrowerPaymentTagHistory.paymentTagSource,
+                        systemPaymentTag:
+                            borrowerPaymentTagHistory.systemPaymentTag,
+                    })
+                    .from(borrowerPaymentTagHistory)
+                    .where(
+                        and(
+                            eq(
+                                borrowerPaymentTagHistory.organizationId,
+                                organizationId,
+                            ),
+                            eq(
+                                borrowerPaymentTagHistory.borrowerId,
+                                borrowerRow.id,
+                            ),
+                        ),
+                    ),
+            ])
+            const installmentIds = installments.map(
+                (installment) => installment.id,
+            )
+            const paymentIds = payments.map((record) => record.id)
+            const cashTransactionIds = cashTransactions.map(
+                (record) => record.id,
+            )
+            const [
+                allocations,
+                capitalTransactions,
+            ] = await Promise.all([
+                db
+                    .select({
+                        allocatedAmountMinor:
+                            paymentAllocation.allocatedAmountMinor,
+                        id: paymentAllocation.id,
+                    })
+                    .from(paymentAllocation)
+                    .where(
+                        and(
+                            eq(
+                                paymentAllocation.organizationId,
+                                organizationId,
+                            ),
+                            inArray(
+                                paymentAllocation.loanInstallmentId,
+                                installmentIds,
+                            ),
+                        ),
+                    ),
+                db
+                    .select({
+                        amountMinor: capitalTransaction.amountMinor,
+                        id: capitalTransaction.id,
+                        transactionType: capitalTransaction.transactionType,
+                    })
+                    .from(capitalTransaction)
+                    .where(
+                        and(
+                            eq(
+                                capitalTransaction.organizationId,
+                                organizationId,
+                            ),
+                            or(
+                                inArray(capitalTransaction.loanId, loanIds),
+                                inArray(
+                                    capitalTransaction.paymentId,
+                                    paymentIds,
+                                ),
+                                inArray(
+                                    capitalTransaction.cashTransactionId,
+                                    cashTransactionIds,
+                                ),
+                            ),
+                        ),
+                    ),
+            ])
             const auditData = auditTrailLogger.prepare({
                 action: 'delete',
                 component: 'borrower',
-                description: 'Borrower profile permanently deleted',
-                records: {
-                    table: 'borrower',
-                    id: publicId,
-                    oldData: existing,
-                },
+                description:
+                    'Fully paid borrower profile and related financial history permanently deleted',
+                records: [
+                    {
+                        table: 'borrower',
+                        id: publicId,
+                        oldData: existing,
+                    },
+                    ...loans.map((record) => ({
+                        table: 'loan',
+                        id: record.publicId,
+                        oldData: {
+                            expectedCompletionDate:
+                                record.expectedCompletionDate,
+                            firstPaymentDate: record.firstPaymentDate,
+                            loanNumber: record.loanNumber,
+                            principalAmountMinor: record.principalAmountMinor,
+                            releaseDate: record.releaseDate,
+                            status: record.status,
+                            totalPayableAmountMinor:
+                                record.totalPayableAmountMinor,
+                        },
+                    })),
+                    ...installments.map((record) => ({
+                        table: 'loan_installment',
+                        id: String(record.id),
+                        oldData: {
+                            amountDueMinor: record.amountDueMinor,
+                            dueDate: record.dueDate,
+                            installmentNumber: record.installmentNumber,
+                            status: record.status,
+                        },
+                    })),
+                    ...payments.map((record) => ({
+                        table: 'payment',
+                        id: String(record.id),
+                        oldData: {
+                            amountAllocatedMinor: record.amountAllocatedMinor,
+                            amountReceivedMinor: record.amountReceivedMinor,
+                            paymentDate: record.paymentDate,
+                            paymentMethod: record.paymentMethod,
+                            paymentNumber: record.paymentNumber,
+                            status: record.status,
+                        },
+                    })),
+                    ...allocations.map((record) => ({
+                        table: 'payment_allocation',
+                        id: String(record.id),
+                        oldData: {
+                            allocatedAmountMinor: record.allocatedAmountMinor,
+                        },
+                    })),
+                    ...cashTransactions.map((record) => ({
+                        table: 'cash_transaction',
+                        id: String(record.id),
+                        oldData: {
+                            amountMinor: record.amountMinor,
+                            transactionType: record.transactionType,
+                        },
+                    })),
+                    ...capitalTransactions.map((record) => ({
+                        table: 'capital_transaction',
+                        id: String(record.id),
+                        oldData: {
+                            amountMinor: record.amountMinor,
+                            transactionType: record.transactionType,
+                        },
+                    })),
+                    ...paymentTagHistory.map((record) => ({
+                        table: 'borrower_payment_tag_history',
+                        id: String(record.id),
+                        oldData: {
+                            paymentTag: record.paymentTag,
+                            paymentTagOverrideReason:
+                                record.paymentTagOverrideReason,
+                            paymentTagSource: record.paymentTagSource,
+                            systemPaymentTag: record.systemPaymentTag,
+                        },
+                    })),
+                ],
             })
-            const [deleteResult] = await database.batch([
+            const database = db.$client
+            const [
+                ,
+                ,
+                ,
+                ,
+                ,
+                ,
+                ,
+                ,
+                ,
+                deleteResult,
+            ] = await database.batch([
+                database
+                    .prepare(
+                        `DELETE FROM payment_allocation
+                         WHERE organization_id = ? AND loan_installment_id IN (
+                             SELECT id FROM loan_installment
+                              WHERE organization_id = ? AND loan_id IN (
+                                  SELECT id FROM loan
+                                   WHERE organization_id = ? AND borrower_id = ?
+                               )
+                         )`,
+                    )
+                    .bind(
+                        organizationId,
+                        organizationId,
+                        organizationId,
+                        borrowerRow.id,
+                    ),
+                database
+                    .prepare(
+                        `DELETE FROM capital_transaction
+                         WHERE organization_id = ? AND (
+                             loan_id IN (
+                                 SELECT id FROM loan
+                                  WHERE organization_id = ? AND borrower_id = ?
+                             ) OR
+                             payment_id IN (
+                                 SELECT id FROM payment
+                                  WHERE organization_id = ? AND loan_id IN (
+                                      SELECT id FROM loan
+                                       WHERE organization_id = ? AND borrower_id = ?
+                                  )
+                             ) OR
+                             cash_transaction_id IN (
+                                 SELECT id FROM cash_transaction
+                                  WHERE organization_id = ? AND loan_id IN (
+                                      SELECT id FROM loan
+                                       WHERE organization_id = ? AND borrower_id = ?
+                                  )
+                             )
+                         )`,
+                    )
+                    .bind(
+                        organizationId,
+                        organizationId,
+                        borrowerRow.id,
+                        organizationId,
+                        organizationId,
+                        borrowerRow.id,
+                        organizationId,
+                        organizationId,
+                        borrowerRow.id,
+                    ),
+                database
+                    .prepare(
+                        `DELETE FROM cash_transaction
+                         WHERE organization_id = ? AND loan_id IN (
+                             SELECT id FROM loan
+                              WHERE organization_id = ? AND borrower_id = ?
+                         )`,
+                    )
+                    .bind(organizationId, organizationId, borrowerRow.id),
+                database
+                    .prepare(
+                        `DELETE FROM payment
+                         WHERE organization_id = ? AND loan_id IN (
+                             SELECT id FROM loan
+                              WHERE organization_id = ? AND borrower_id = ?
+                         )`,
+                    )
+                    .bind(organizationId, organizationId, borrowerRow.id),
+                database
+                    .prepare(
+                        `DELETE FROM loan_installment
+                         WHERE organization_id = ? AND loan_id IN (
+                             SELECT id FROM loan
+                              WHERE organization_id = ? AND borrower_id = ?
+                         )`,
+                    )
+                    .bind(organizationId, organizationId, borrowerRow.id),
+                database
+                    .prepare(
+                        `DELETE FROM loan_collection_assignment
+                         WHERE organization_id = ? AND loan_id IN (
+                             SELECT id FROM loan
+                              WHERE organization_id = ? AND borrower_id = ?
+                         )`,
+                    )
+                    .bind(organizationId, organizationId, borrowerRow.id),
+                database
+                    .prepare(
+                        `DELETE FROM borrower_payment_tag_history
+                         WHERE organization_id = ? AND borrower_id = ?`,
+                    )
+                    .bind(organizationId, borrowerRow.id),
+                database
+                    .prepare(
+                        `DELETE FROM loan
+                         WHERE organization_id = ? AND borrower_id = ?
+                           AND status = 'FULLY_PAID'
+                           AND NOT EXISTS (
+                               SELECT 1 FROM loan_renewal
+                                WHERE loan_renewal.organization_id = loan.organization_id
+                                  AND (
+                                      loan_renewal.old_loan_id = loan.id OR
+                                      loan_renewal.new_loan_id = loan.id
+                                  )
+                           )`,
+                    )
+                    .bind(organizationId, borrowerRow.id),
+                database
+                    .prepare(
+                        `UPDATE company_fund
+                         SET current_capital_minor = opening_capital_minor + COALESCE((
+                             SELECT SUM(CASE WHEN ct.direction = 'IN'
+                                             THEN ct.amount_minor
+                                             ELSE -ct.amount_minor END)
+                               FROM capital_transaction AS ct
+                              WHERE ct.organization_id = company_fund.organization_id
+                                AND ct.company_fund_id = company_fund.id
+                         ), 0)
+                         WHERE organization_id = ?`,
+                    )
+                    .bind(organizationId),
                 database
                     .prepare(
                         `DELETE FROM borrower

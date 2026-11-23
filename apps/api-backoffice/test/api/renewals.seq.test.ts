@@ -16,6 +16,7 @@ import {
     seedTestingCookies,
     TEST_PRIMARY_ORGANIZATION_ID,
 } from '../utilities.js'
+import { seedLegacyPayment } from './legacyPayment.fixture.js'
 import { traceQueryRequest } from './queryPerformance.shared.js'
 
 let borrowerPublicId: string
@@ -129,16 +130,7 @@ async function createActiveLoan(productPublicId = loanProductPublicId) {
 describe('Renewal API', () => {
     it('quotes and atomically releases a completed-day renewal while carrying partial credit forward', async () => {
         const oldLoanPublicId = await createActiveLoan()
-        const payment = await postTestingRequest('/api/payments/create', {
-            body: {
-                amountReceivedMinor: 4_000_00,
-                idempotencyKey: uuidv7(),
-                loanPublicId: oldLoanPublicId,
-                paymentDate: '2026-10-10',
-                paymentMethod: 'CASH',
-            },
-            cookie: ownerCookie,
-        })
+        const payment = await seedLegacyPayment(oldLoanPublicId, 400_000)
         const quote = await postTestingRequest('/api/renewals/quote', {
             body: {
                 firstPaymentDate: '2026-10-20',
@@ -381,7 +373,7 @@ describe('Renewal API', () => {
             }>
         >()
 
-        expect(payment.status).toBe(201)
+        expect(payment.status).toBe('POSTED')
         expect(quote.status).toBe(200)
         expect(quoteJson.data).toMatchObject({
             cashReleaseAmountMinor: 2_520_00,
@@ -473,6 +465,28 @@ describe('Renewal API', () => {
                 }),
             ]),
         )
+        const forbiddenReversal = await postTestingRequest(
+            `/api/payments/${payment.publicId}/reverse`,
+            {
+                body: {
+                    reason: '__TEST-Do not reopen an already renewed loan',
+                },
+                cookie: ownerCookie,
+            },
+        )
+        expect(forbiddenReversal.status).toBe(409)
+        const unchangedFund = await getTestingRequest(
+            '/api/companyFund/reconciliation',
+            { cookie: ownerCookie },
+        )
+        expect(
+            (await unchangedFund.json<TApiResponseOk<unknown>>()).data,
+        ).toEqual(fundJson.data)
+        const [unchangedLoan] = await db
+            .select({ status: dbSchema.loan.status })
+            .from(dbSchema.loan)
+            .where(eq(dbSchema.loan.publicId, oldLoanPublicId))
+        expect(unchangedLoan?.status).toBe('RENEWED')
     })
     it('recomputes a collection schedule when renewal changes the principal', async () => {
         const db = dbClient(env.LOANMSBOFC_D1)
@@ -513,17 +527,8 @@ describe('Renewal API', () => {
         const oldLoanPublicId = await createActiveLoan(
             productJson.data.publicId,
         )
-        const payment = await postTestingRequest('/api/payments/create', {
-            body: {
-                amountReceivedMinor: 600_000,
-                idempotencyKey: uuidv7(),
-                loanPublicId: oldLoanPublicId,
-                paymentDate: '2026-10-10',
-                paymentMethod: 'CASH',
-            },
-            cookie: ownerCookie,
-        })
-        expect(payment.status).toBe(201)
+        const payment = await seedLegacyPayment(oldLoanPublicId, 600_000)
+        expect(payment.status).toBe('POSTED')
         const input = {
             firstPaymentDate: '2026-10-20',
             previousLoanPublicId: oldLoanPublicId,
@@ -644,20 +649,14 @@ describe('Renewal API', () => {
             const previousLoanPublicId = await createActiveLoan(
                 productJson.data.publicId,
             )
-            const payment = await postTestingRequest('/api/payments/create', {
-                body: {
-                    amountReceivedMinor: 400_000,
-                    idempotencyKey: uuidv7(),
-                    loanPublicId: previousLoanPublicId,
-                    paymentDate: '2026-10-10',
-                    paymentMethod: 'CASH',
-                },
-                cookie: ownerCookie,
-            })
-            expect(payment.status).toBe(201)
+            const payment = await seedLegacyPayment(
+                previousLoanPublicId,
+                400_000,
+            )
+            expect(payment.status).toBe('POSTED')
             const input = {
                 previousLoanPublicId,
-                firstPaymentDate: '2026-02-01',
+                firstPaymentDate,
                 releaseDate: '2026-01-31',
                 renewalPrincipalMinor: 700_000,
             }

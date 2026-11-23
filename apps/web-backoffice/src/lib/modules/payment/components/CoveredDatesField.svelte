@@ -13,6 +13,7 @@
     } from '$lib/modules/loan/utilities/format'
     import { useSessionContext } from '$lib/states/session'
     import { createCollectionsBorrowerQuery } from '../queries'
+    import type { CollectionItem } from '../types'
 
     ////////////////////
     // 01. Properties //
@@ -53,17 +54,12 @@
     // 04. Derived //
     /////////////////
 
-    const available = $derived.by(() =>
+    const schedule = $derived.by(() =>
         (scheduleQuery.data ?? [])
-            .filter(
-                (item) =>
-                    item.loanPublicId === loanPublicId &&
-                    item.remainingAmountMinor > 0 &&
-                    item.status !== 'PAID' &&
-                    item.status !== 'WAIVED',
-            )
+            .filter((item) => item.loanPublicId === loanPublicId)
             .toSorted((a, b) => a.dueDate.localeCompare(b.dueDate)),
     )
+    const available = $derived(schedule.filter(isPayable))
     const selected = $derived(
         available.filter((item) => value?.includes(item.dueDate)),
     )
@@ -112,11 +108,13 @@
     }
 
     function handleToggle(date: string, checked: boolean) {
-        if (disabled) return
+        if (disabled || !available.some((item) => item.dueDate === date)) return
         value = checked
             ? [
-                  ...(value ?? []),
-                  date,
+                  ...new Set([
+                      ...(value ?? []),
+                      date,
+                  ]),
               ].toSorted()
             : (value ?? []).filter((entry) => entry !== date)
         onchange()
@@ -137,6 +135,14 @@
     /////////////////
     // 10. Helpers //
     /////////////////
+
+    function isPayable(item: CollectionItem): boolean {
+        return (
+            item.remainingAmountMinor > 0 &&
+            item.status !== 'PAID' &&
+            item.status !== 'WAIVED'
+        )
+    }
 
     function updateRange() {
         value =
@@ -185,20 +191,16 @@
     {/if}
     {#if mode !== 'automatic'}
         <Field.Description class="text-xs">
-            Past due and partially paid installments are available to select.
-        </Field.Description>
-        <Field.Description class="text-xs">
-            Payments always fill the oldest unpaid installment first, then
-            continue to the next installment. Selecting dates does not skip
-            older unpaid balances. Partial payments leave the final covered
-            installment partially paid.
+            All dates are shown. Only unpaid installments can be selected.
+            Skipped daily dates are recorded as PASS; pay each selected balance
+            in full.
         </Field.Description>
         {#if scheduleQuery.isPending}
             <p
                 class="flex items-center gap-2 text-sm text-muted-foreground"
                 role="status"
             >
-                <Spinner /> Loading unpaid dates…
+                <Spinner /> Loading installment dates…
             </p>
         {:else if scheduleQuery.isError}
             <Alert.Root variant="destructive">
@@ -214,9 +216,9 @@
                     >Refresh dates</Button
                 >
             </Alert.Root>
-        {:else if available.length === 0}
+        {:else if schedule.length === 0}
             <p class="text-sm text-muted-foreground">
-                No unpaid installment dates are available for this loan.
+                No installment dates are available for this loan.
             </p>
         {:else}
             {#if mode === 'single'}
@@ -269,37 +271,48 @@
                     Past ranges are allowed. Only unpaid installment dates in
                     the selected range will be included.
                 </Field.Description>
-            {:else}
-                <div
-                    class="max-h-40 overflow-y-auto overscroll-contain rounded-lg border p-1"
-                >
-                    {#each available as item (item.installmentNumber)}
-                        <Field.Field
-                            orientation="horizontal"
-                            class="min-h-11 items-center gap-3 px-2"
+            {/if}
+            <div
+                class="max-h-40 overflow-y-auto overscroll-contain rounded-lg border p-1"
+                role="group"
+                aria-label="Installment schedule dates"
+            >
+                {#each schedule as item (item.installmentNumber)}
+                    <Field.Field
+                        orientation="horizontal"
+                        class="min-h-11 items-center gap-3 px-2"
+                    >
+                        <Checkbox
+                            id={`coverage-${item.installmentNumber}`}
+                            aria-label={`Cover ${item.dueDate}`}
+                            checked={isPayable(item) &&
+                                (value?.includes(item.dueDate) ?? false)}
+                            disabled={disabled ||
+                                mode !== 'dates' ||
+                                !isPayable(item)}
+                            onCheckedChange={(checked) =>
+                                handleToggle(item.dueDate, checked)}
+                        />
+                        <Field.Label
+                            for={`coverage-${item.installmentNumber}`}
+                            class="min-h-11 flex-1 justify-between gap-3"
                         >
-                            <Checkbox
-                                id={`coverage-${item.installmentNumber}`}
-                                aria-label={`Cover ${item.dueDate}`}
-                                checked={value?.includes(item.dueDate) ?? false}
-                                {disabled}
-                                onCheckedChange={(checked) =>
-                                    handleToggle(item.dueDate, checked)}
-                            />
-                            <Field.Label
-                                for={`coverage-${item.installmentNumber}`}
-                                class="min-h-11 flex-1 justify-between gap-3"
+                            <span
+                                >{formatDate(item.dueDate)} · {item.status} · #{item.installmentNumber}</span
                             >
-                                <span>{formatDate(item.dueDate)}</span>
-                                <span class="font-mono tabular-nums"
-                                    >{formatCurrency(
-                                        item.remainingAmountMinor,
-                                    )}</span
-                                >
-                            </Field.Label>
-                        </Field.Field>
-                    {/each}
-                </div>
+                            <span class="font-mono tabular-nums"
+                                >{formatCurrency(
+                                    item.remainingAmountMinor,
+                                )}</span
+                            >
+                        </Field.Label>
+                    </Field.Field>
+                {/each}
+            </div>
+            {#if available.length === 0}
+                <p class="text-sm text-muted-foreground">
+                    No unpaid installment dates are available for this loan.
+                </p>
             {/if}
             <div
                 class="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
@@ -323,7 +336,7 @@
                 <Button
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="default"
                     disabled={disabled ||
                         selected.length === 0 ||
                         selected.length > 1000}

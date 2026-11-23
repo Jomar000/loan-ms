@@ -317,6 +317,7 @@
                 ...installment,
                 borrowerName: borrower?.fullName ?? '',
                 borrowerPublicId: loan.borrowerPublicId,
+                loanInstallmentPublicId: '',
                 loanNumber: loan.loanNumber,
                 loanPublicId: loan.publicId,
                 loanStatus: loan.status,
@@ -1007,9 +1008,10 @@
             </div>
             <AlertDialog.Title>Delete borrower profile?</AlertDialog.Title>
             <AlertDialog.Description>
-                This permanently deletes the profile and cannot be undone. A
-                borrower with linked loans, payments, documents, or payment
-                history must be archived instead.
+                This permanently deletes the profile and cannot be undone. If
+                all linked loans are fully paid, their related financial history
+                is deleted too. Borrowers with active loans, renewals, or
+                documents must be archived instead.
             </AlertDialog.Description>
         </AlertDialog.Header>
         <AlertDialog.Footer>

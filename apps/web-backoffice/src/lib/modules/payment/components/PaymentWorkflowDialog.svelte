@@ -29,6 +29,7 @@
         PaymentAllocation,
         PaymentDraft,
         PaymentQuote,
+        PaymentReceipt,
     } from '../types'
     import CoveredDatesField from './CoveredDatesField.svelte'
 
@@ -68,7 +69,7 @@
     let notes = $state('')
     let paymentMethod = $state('CASH')
     let quote = $state<PaymentQuote | null>(null)
-    let receipt = $state<Payment | null>(null)
+    let receipt = $state<PaymentReceipt | null>(null)
     let referenceNumber = $state('')
 
     /////////////////
@@ -356,6 +357,46 @@
                             ? ` / Ref. ${receipt.referenceNumber}`
                             : ''}
                     </p>
+                    {#if receipt.payments.length > 1}
+                        <div class="grid gap-2 border-t pt-3">
+                            <p class="font-medium">
+                                {receipt.payments.length} individual payments recorded
+                            </p>
+                            {#each receipt.payments as dated (dated.publicId)}
+                                <div
+                                    class="flex flex-wrap justify-between gap-2 text-xs"
+                                >
+                                    <span class="font-mono"
+                                        >{dated.paymentNumber}</span
+                                    >
+                                    <span
+                                        >{dated.allocations
+                                            .map((item) =>
+                                                formatDate(item.dueDate),
+                                            )
+                                            .join(', ')}</span
+                                    >
+                                    <span class="font-mono"
+                                        >{formatCurrency(
+                                            dated.amountReceivedMinor,
+                                        )}</span
+                                    >
+                                </div>
+                            {/each}
+                        </div>
+                    {/if}
+                    {#if receipt.notes}
+                        <div class="border-t pt-3">
+                            <p
+                                class="text-xs font-medium text-muted-foreground"
+                            >
+                                Notes
+                            </p>
+                            <p class="mt-1 text-sm whitespace-pre-wrap">
+                                {receipt.notes}
+                            </p>
+                        </div>
+                    {/if}
                     {@render coveredInstallments(receipt.allocations)}
                 </Card.Content>
             </Card.Root>
@@ -523,6 +564,49 @@
                     </Card.Header>
                     <Card.Content class="px-4">
                         {#if quote}
+                            {#if (quote.additionalPassDays ?? 0) > 0}
+                                <div
+                                    class="mb-3 rounded-lg border p-3 text-sm"
+                                    role="status"
+                                >
+                                    <p class="font-semibold">
+                                        PASS: {quote.additionalPassDays} skipped days
+                                    </p>
+                                    <p>
+                                        {quote.passDates
+                                            ?.map(formatDate)
+                                            .join(', ')}
+                                    </p>
+                                    <p>
+                                        Original due dates and expected finish
+                                        remain unchanged.
+                                    </p>
+                                    <p>
+                                        These PASS collections remain payable.
+                                        PASS is recorded when you post this
+                                        payment.
+                                    </p>
+                                </div>
+                            {/if}
+                            {#if (quote.recoveredPassDays ?? 0) > 0}
+                                <div
+                                    class="mb-3 rounded-lg border p-3 text-sm"
+                                    role="status"
+                                >
+                                    <p class="font-semibold">
+                                        PASS days settled: {quote.recoveredPassDays}
+                                    </p>
+                                    <p>
+                                        Original due dates and expected finish
+                                        remain unchanged.
+                                    </p>
+                                    <p>
+                                        The PASS installment is fully paid
+                                        without moving other collection dates.
+                                        Partial payments are not allowed.
+                                    </p>
+                                </div>
+                            {/if}
                             <dl class="grid gap-2 text-sm">
                                 <div class="flex justify-between gap-4">
                                     <dt class="text-muted-foreground">

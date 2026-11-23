@@ -17,6 +17,7 @@ import {
 
 type TSystemSettings = {
     allowAdvancePayments: boolean
+    allowPartialPayments: boolean
     borrowerTagPolicy: {
         daily: { scammerMinimumMissedInstallments: number }
     }
@@ -95,6 +96,7 @@ describe('System settings API', () => {
 
         expect(owner.status).toBe(200)
         expect(ownerJson.data).toMatchObject({
+            allowPartialPayments: false,
             defaultLoanProductPublicId: null,
             defaultPaymentFrequency: 'DAILY',
             version: 0,
@@ -127,6 +129,8 @@ describe('System settings API', () => {
         })
         const persisted = await dbClient(env.LOANMSBOFC_D1)
             .select({
+                allowPartialPayments:
+                    dbSchema.systemSettings.allowPartialPayments,
                 current: dbSchema.systemSettings.isCurrent,
                 version: dbSchema.systemSettings.version,
             })
@@ -144,6 +148,7 @@ describe('System settings API', () => {
         expect(first.status).toBe(200)
         expect(first.headers.get('audit-event-recorded')).toBe('true')
         expect(firstJson.data).toMatchObject({
+            allowPartialPayments: false,
             allowAdvancePayments: false,
             borrowerTagPolicy: {
                 daily: { scammerMinimumMissedInstallments: 6 },
@@ -160,6 +165,7 @@ describe('System settings API', () => {
         expect(stale.status).toBe(409)
         expect(persisted).toEqual([
             {
+                allowPartialPayments: false,
                 current: true,
                 version: 1,
             },

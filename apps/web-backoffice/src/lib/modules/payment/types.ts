@@ -11,10 +11,16 @@ export type PaymentAllocation = {
     dueDate: string
     installmentNumber: number
     loanInstallmentPublicId: string
-    status: 'OVERDUE' | 'PAID' | 'PARTIAL' | 'UPCOMING' | 'WAIVED'
+    status: 'OVERDUE' | 'PAID' | 'PARTIAL' | 'PASS' | 'UPCOMING' | 'WAIVED'
 }
 
 export type PaymentQuote = {
+    passDates?: string[]
+    additionalPassDays?: number
+    recoveredPassDays?: number
+    termDayAdjustment?: number
+    passDays?: number
+    expectedCompletionDate?: string
     allocations: PaymentAllocation[]
     actualOutstandingBalanceAfterPaymentMinor: number
     amountAllocatedMinor: number
@@ -28,6 +34,7 @@ export type PaymentQuote = {
 }
 
 export type Payment = PaymentQuote & {
+    notes: string | null
     paymentDate: string
     paymentMethod: string
     paymentNumber: string
@@ -36,6 +43,8 @@ export type Payment = PaymentQuote & {
     referenceNumber: string | null
     status: PaymentStatus
 }
+
+export type PaymentReceipt = Payment & { payments: Payment[] }
 
 export type PaymentDraft = {
     amountReceivedMinor: number
@@ -48,6 +57,12 @@ export type PaymentDraft = {
 }
 
 export type PaymentCreateInput = PaymentDraft & { idempotencyKey: string }
+
+export type LoanPassInput = {
+    idempotencyKey: string
+    loanInstallmentPublicId: string
+    loanPublicId: string
+}
 
 export type PaymentFilters = {
     borrowerPublicId?: string
@@ -69,10 +84,11 @@ export type CollectionItem = {
     borrowerPublicId: string
     dueDate: string
     installmentNumber: number
+    loanInstallmentPublicId: string
     loanNumber: string
     loanPublicId: string
     loanStatus: LoanStatus
     paymentFrequency: PaymentFrequency
     remainingAmountMinor: number
-    status: 'OVERDUE' | 'PAID' | 'PARTIAL' | 'UPCOMING' | 'WAIVED'
+    status: 'OVERDUE' | 'PAID' | 'PARTIAL' | 'PASS' | 'UPCOMING' | 'WAIVED'
 }

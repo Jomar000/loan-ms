@@ -61,6 +61,9 @@ const legacyBorrowerInput = {
 }
 const objectStorageId = 'TESTBorrowerDocumentObject001'
 let borrowerPublicId: string
+let deletionCompanyFundPublicId: string
+let deletionFormulaProfilePublicId: string
+let deletionLoanProductPublicId: string
 let duplicateBorrowerPublicId: string
 let minimalBorrowerPublicId: string
 let db: ReturnType<typeof dbClient>
@@ -131,6 +134,30 @@ afterAll(async () => {
     await db
         .delete(dbSchema.objectStorage)
         .where(eq(dbSchema.objectStorage.id, objectStorageId))
+    if (deletionLoanProductPublicId) {
+        await db
+            .delete(dbSchema.loanProduct)
+            .where(
+                eq(dbSchema.loanProduct.publicId, deletionLoanProductPublicId),
+            )
+    }
+    if (deletionFormulaProfilePublicId) {
+        await db
+            .delete(dbSchema.loanFormulaProfile)
+            .where(
+                eq(
+                    dbSchema.loanFormulaProfile.publicId,
+                    deletionFormulaProfilePublicId,
+                ),
+            )
+    }
+    if (deletionCompanyFundPublicId) {
+        await db
+            .delete(dbSchema.companyFund)
+            .where(
+                eq(dbSchema.companyFund.publicId, deletionCompanyFundPublicId),
+            )
+    }
 })
 
 describe('Borrower management API', () => {
@@ -413,6 +440,164 @@ describe('Borrower management API', () => {
         expect(archive.headers.get('audit-event-recorded')).toBe('true')
         expect(read.status).toBe(200)
         expect(readJson.data.status).toBe('ARCHIVED')
+    })
+
+    it('permanently deletes a borrower and related history after every loan is fully paid', async () => {
+        deletionFormulaProfilePublicId = uuidv7()
+        deletionCompanyFundPublicId = uuidv7()
+        await db.insert(dbSchema.loanFormulaProfile).values({
+            allowRenewalPrincipalChange: false,
+            effectiveAt: new Date(0),
+            finalInstallmentResiduePolicy: 'LAST_INSTALLMENT_ABSORBS_RESIDUE',
+            fixedInterestAmountMinor: null,
+            installmentCount: 1,
+            interestMethod: 'FLAT_PERCENTAGE',
+            interestRateBasisPoints: 2_000,
+            isActive: true,
+            isDefault: false,
+            minCompletedInstallments: 0,
+            name: '__TEST-Borrower Delete Formula',
+            organizationId: TEST_PRIMARY_ORGANIZATION_ID,
+            partialCreditPolicy: 'CARRY_FORWARD',
+            paymentFrequency: 'DAILY',
+            publicId: deletionFormulaProfilePublicId,
+            renewalSettlementMethod: 'COMPLETED_INSTALLMENT_BALANCE',
+            roundingMode: 'HALF_UP',
+            termDays: 1,
+            timezone: 'Asia/Manila',
+            version: 1,
+        })
+        await db.insert(dbSchema.companyFund).values({
+            currentCapitalMinor: 1_000_000,
+            fundName: '__TEST-Borrower Delete Fund',
+            isPrimary: true,
+            openingCapitalMinor: 1_000_000,
+            organizationId: TEST_PRIMARY_ORGANIZATION_ID,
+            publicId: deletionCompanyFundPublicId,
+        })
+
+        const borrower = await postTestingRequest('/api/borrowers/create', {
+            body: {
+                ...borrowerInput,
+                contactNumber: '+639171234568',
+                fullName: '__TEST BORROWER DELETE',
+                idempotencyKey: uuidv7(),
+            },
+            cookie: ownerCookie,
+        })
+        const borrowerJson =
+            await borrower.json<
+                TApiResponseOk<{ borrower: { publicId: string } }>
+            >()
+        const borrowerToDeletePublicId = borrowerJson.data.borrower.publicId
+
+        const product = await postTestingRequest('/api/loans/product/create', {
+            body: {
+                formulaProfilePublicId: deletionFormulaProfilePublicId,
+                idempotencyKey: uuidv7(),
+                maximumPrincipalMinor: 10_000_00,
+                minimumPrincipalMinor: 1_000_00,
+                name: '__TEST-Borrower Delete Product',
+            },
+            cookie: ownerCookie,
+        })
+        const productJson =
+            await product.json<TApiResponseOk<{ publicId: string }>>()
+        deletionLoanProductPublicId = productJson.data.publicId
+
+        const loan = await postTestingRequest('/api/loans/create', {
+            body: {
+                borrowerPublicId: borrowerToDeletePublicId,
+                firstPaymentDate: '2026-10-10',
+                idempotencyKey: uuidv7(),
+                loanProductPublicId: deletionLoanProductPublicId,
+                principalMinor: 1_000_00,
+                releaseDate: '2026-10-09',
+            },
+            cookie: ownerCookie,
+        })
+        const loanJson = await loan.json<TApiResponseOk<{ publicId: string }>>()
+        const loanPublicId = loanJson.data.publicId
+        expect(borrower.status).toBe(201)
+        expect(product.status).toBe(201)
+        expect(loan.status).toBe(201)
+        expect(
+            (
+                await postTestingRequest(`/api/loans/${loanPublicId}/approve`, {
+                    body: {},
+                    cookie: ownerCookie,
+                })
+            ).status,
+        ).toBe(200)
+        expect(
+            (
+                await postTestingRequest(`/api/loans/${loanPublicId}/release`, {
+                    body: {},
+                    cookie: ownerCookie,
+                })
+            ).status,
+        ).toBe(200)
+
+        const [storedLoan] = await db
+            .select({
+                id: dbSchema.loan.id,
+                installmentCount: dbSchema.loan.installmentCount,
+                totalPayableAmountMinor: dbSchema.loan.totalPayableAmountMinor,
+            })
+            .from(dbSchema.loan)
+            .where(eq(dbSchema.loan.publicId, loanPublicId))
+        await db
+            .update(dbSchema.loan)
+            .set({
+                actualOutstandingBalanceMinor: 0,
+                completedInstallmentCount: storedLoan!.installmentCount,
+                status: 'FULLY_PAID',
+                totalAmountPaidMinor: storedLoan!.totalPayableAmountMinor,
+            })
+            .where(eq(dbSchema.loan.id, storedLoan!.id))
+
+        const deletion = await postTestingRequest('/api/borrowers/delete', {
+            body: { publicId: borrowerToDeletePublicId },
+            cookie: ownerCookie,
+        })
+        const [
+            remainingBorrower,
+            remainingLoan,
+            installments,
+            cashTransactions,
+            capitalTransactions,
+        ] = await Promise.all([
+            db
+                .select({ id: dbSchema.borrower.id })
+                .from(dbSchema.borrower)
+                .where(
+                    eq(dbSchema.borrower.publicId, borrowerToDeletePublicId),
+                ),
+            db
+                .select({ id: dbSchema.loan.id })
+                .from(dbSchema.loan)
+                .where(eq(dbSchema.loan.publicId, loanPublicId)),
+            db
+                .select({ id: dbSchema.loanInstallment.id })
+                .from(dbSchema.loanInstallment)
+                .where(eq(dbSchema.loanInstallment.loanId, storedLoan!.id)),
+            db
+                .select({ id: dbSchema.cashTransaction.id })
+                .from(dbSchema.cashTransaction)
+                .where(eq(dbSchema.cashTransaction.loanId, storedLoan!.id)),
+            db
+                .select({ id: dbSchema.capitalTransaction.id })
+                .from(dbSchema.capitalTransaction)
+                .where(eq(dbSchema.capitalTransaction.loanId, storedLoan!.id)),
+        ])
+
+        expect(deletion.status).toBe(200)
+        expect(deletion.headers.get('audit-event-recorded')).toBe('true')
+        expect(remainingBorrower).toEqual([])
+        expect(remainingLoan).toEqual([])
+        expect(installments).toEqual([])
+        expect(cashTransactions).toEqual([])
+        expect(capitalTransactions).toEqual([])
     })
 
     it('batches borrower counts and pages with stable ordering for tied timestamps', async () => {

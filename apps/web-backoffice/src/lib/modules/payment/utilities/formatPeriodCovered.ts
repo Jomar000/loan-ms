@@ -5,12 +5,15 @@ import type { PaymentAllocation } from '../types'
 export function formatPeriodCovered(allocations: PaymentAllocation[]): string {
     if (allocations.length === 0) return 'No installment allocation'
 
-    const first = allocations[0]!
-    const last = allocations.at(-1)!
-    const installmentRange =
-        first.installmentNumber === last.installmentNumber
-            ? `${first.installmentNumber}`
-            : `${first.installmentNumber}-${last.installmentNumber}`
-
-    return `${formatNumericDate(first.dueDate)}- ${formatNumericDate(last.dueDate)} (ins. ${installmentRange})`
+    return allocations
+        .toSorted(
+            (a, b) =>
+                a.dueDate.localeCompare(b.dueDate) ||
+                a.installmentNumber - b.installmentNumber,
+        )
+        .map(
+            (allocation) =>
+                `${formatNumericDate(allocation.dueDate)} (ins. ${allocation.installmentNumber})`,
+        )
+        .join(', ')
 }

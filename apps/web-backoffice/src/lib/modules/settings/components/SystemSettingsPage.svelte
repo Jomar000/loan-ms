@@ -155,7 +155,7 @@
     ): Omit<SystemSettingsUpdateInput, 'idempotencyKey'> {
         return {
             allowAdvancePayments: settings.allowAdvancePayments,
-            allowPartialPayments: settings.allowPartialPayments,
+            allowPartialPayments: false,
             borrowerTagPolicy: settings.borrowerTagPolicy,
             defaultLoanProductPublicId: settings.defaultLoanProductPublicId,
             defaultPaymentFrequency: settings.defaultPaymentFrequency,
@@ -310,10 +310,10 @@
                         <label
                             class="flex min-h-11 items-center justify-between gap-4 rounded-xl border border-border/70 bg-background px-3.5 text-sm shadow-sm transition-colors hover:bg-muted/30"
                         >
-                            Allow partial payments
+                            Partial payments are not allowed
                             <input
-                                bind:checked={draft.allowPartialPayments}
-                                disabled={isLocked}
+                                checked={false}
+                                disabled
                                 type="checkbox"
                             />
                         </label>

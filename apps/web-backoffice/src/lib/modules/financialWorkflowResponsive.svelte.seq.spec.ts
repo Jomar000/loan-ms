@@ -65,8 +65,10 @@ vi.mock('$lib/utilities/idempotencyKey', () => ({
 vi.mock('svelte-sonner', () => ({
     toast: { error: vi.fn(), success: vi.fn() },
 }))
-vi.mock('./borrower/queries', () => ({
+vi.mock('./borrower/queries', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./borrower/queries')>()),
     createBorrowerCreateMutation: () => ({ mutateAsync: mocks.borrowerCreate }),
+    createBorrowerDeleteMutation: () => ({ mutateAsync: vi.fn() }),
     createBorrowerListQuery: () => ({
         data: {
             count: 1,
@@ -91,7 +93,8 @@ vi.mock('./borrower/queries', () => ({
         refetch: vi.fn(),
     }),
 }))
-vi.mock('./loan/queries', () => ({
+vi.mock('./loan/queries', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./loan/queries')>()),
     createLoanCreateMutation: () => ({ mutateAsync: vi.fn() }),
     createLoanDetailQuery: () => ({
         data: {
@@ -118,7 +121,8 @@ vi.mock('./loan/queries', () => ({
     }),
     createLoanQuoteMutation: () => ({ mutateAsync: vi.fn() }),
 }))
-vi.mock('./payment/queries', () => ({
+vi.mock('./payment/queries', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./payment/queries')>()),
     createCollectionsBorrowerQuery: () => ({
         data: Array.from({ length: 5 }, (_, index) => ({
             dueDate: `2026-10-0${index + 4}`,
@@ -229,7 +233,7 @@ describe('financial workflow responsive verification', () => {
             window.innerHeight,
         )
         await expect
-            .element(screen.getByLabelText('Mobile number'))
+            .element(screen.getByLabelText('Primary contact number'))
             .toBeVisible()
         await screen.unmount()
     })
@@ -272,6 +276,8 @@ describe('financial workflow responsive verification', () => {
                             '019936e2-b837-7000-8000-000000000001',
                         dueDate: '2026-10-04',
                         installmentNumber: 2,
+                        loanInstallmentPublicId:
+                            '019936e2-b837-7000-8000-000000000201',
                         loanNumber: 'LN-000001',
                         loanPublicId: '019936e2-b837-7000-8000-000000000101',
                         loanStatus: 'ACTIVE',
@@ -315,7 +321,7 @@ describe('financial workflow responsive verification', () => {
                 screen
                     .getByRole('region', { name: 'Selected collection' })
                     .element(),
-                screen.getByLabelText('Payment date').element(),
+                screen.getByLabelText('Date selection').element(),
                 screen.getByLabelText('Payment method').element(),
             )
             await screen.getByLabelText('Date selection').selectOptions('range')

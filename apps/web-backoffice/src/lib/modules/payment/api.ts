@@ -6,8 +6,10 @@ import type {
     Payment,
     PaymentCreateInput,
     PaymentDraft,
+    LoanPassInput,
     PaymentListRequest,
     PaymentQuote,
+    PaymentReceipt,
 } from './types'
 
 export async function quotePayment(input: PaymentDraft): Promise<PaymentQuote> {
@@ -21,10 +23,19 @@ export async function quotePayment(input: PaymentDraft): Promise<PaymentQuote> {
 
 export async function createPayment(
     input: PaymentCreateInput,
-): Promise<Payment> {
+): Promise<PaymentReceipt> {
     const parsed = paymentValidator.paymentCreateInputSchema.parse(input)
     const responseJson = await (
         await paymentsClient.create.$post({ json: parsed })
+    ).json()
+    if (!responseJson.success) throw new Error(responseJson.error.message)
+    return responseJson.data
+}
+
+export async function passLoanInstallment(input: LoanPassInput) {
+    const parsed = paymentValidator.loanPassInputSchema.parse(input)
+    const responseJson = await (
+        await paymentsClient.pass.$post({ json: parsed })
     ).json()
     if (!responseJson.success) throw new Error(responseJson.error.message)
     return responseJson.data

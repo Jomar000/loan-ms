@@ -2323,6 +2323,7 @@ export const loan = sqliteTable(
             'total_payable_amount_minor',
         ).notNull(),
         termDays: integer('term_days').notNull(),
+        passedDays: integer('passed_days').notNull().default(0),
         paymentFrequency: text('payment_frequency', {
             enum: loanFormulaPaymentFrequencyValues,
         }).notNull(),
@@ -2547,6 +2548,7 @@ export const loan = sqliteTable(
             sql`${t.interestAmountMinor} >= 0 AND ${t.totalPayableAmountMinor} = ${t.principalAmountMinor} + ${t.interestAmountMinor} AND ${t.installmentAmountMinor} > 0 AND ${t.dailyPaymentAmountMinor} > 0 AND ${t.totalAmountPaidMinor} >= 0 AND ${t.partialPaymentCreditMinor} >= 0 AND ${t.actualOutstandingBalanceMinor} >= 0 AND ${t.actualOutstandingBalanceMinor} = ${t.totalPayableAmountMinor} - ${t.totalAmountPaidMinor}`,
         ),
         check('loan_check_term_days', sql`${t.termDays} > 0`),
+        check('loan_check_passed_days', sql`${t.passedDays} >= 0`),
         check(
             'loan_check_payment_frequency',
             sql`${t.paymentFrequency} IN ('DAILY', 'WEEKLY', 'MONTHLY')`,
@@ -2707,8 +2709,221 @@ export const loanInstallment = sqliteTable(
     ],
 )
 
+/** An immutable record of a daily collection pass; contractual dates stay fixed. */
+export const loanCollectionPass = sqliteTable(
+    'loan_collection_pass',
+    {
+        id: integer('id').primaryKey({ autoIncrement: true }),
+        publicId: text('public_id')
+            .notNull()
+            .$defaultFn(() => uuidv7()),
+        organizationId: text('organization_id').notNull(),
+        loanId: integer('loan_id').notNull(),
+        loanInstallmentId: integer('loan_installment_id').notNull(),
+        passDate: text('pass_date').notNull(),
+        source: text('source', {
+            enum: [
+                'LEGACY',
+                'MANUAL',
+                'PAYMENT',
+            ],
+        })
+            .notNull()
+            .default('LEGACY'),
+        idempotencyKey: text('idempotency_key').notNull(),
+        createdByUserId: text('created_by_user_id').notNull(),
+        createdAt: integer('created_at', { mode: 'timestamp_ms' })
+            .notNull()
+            .default(sql`(CAST(unixepoch('subsec') * 1000 AS INTEGER))`),
+    },
+    (t) => [
+        unique('loan_collection_pass_organization_id_id_unique').on(
+            t.organizationId,
+            t.id,
+        ),
+        unique('loan_collection_pass_organization_id_public_id_unique').on(
+            t.organizationId,
+            t.publicId,
+        ),
+        unique('loan_collection_pass_organization_idempotency_key_unique').on(
+            t.organizationId,
+            t.idempotencyKey,
+        ),
+        index('loan_collection_pass_idx_loan_date').on(
+            t.organizationId,
+            t.loanId,
+            t.passDate,
+        ),
+        index('loan_collection_pass_idx_installment_date').on(
+            t.organizationId,
+            t.loanInstallmentId,
+            t.createdAt,
+        ),
+        foreignKey({
+            columns: [
+                t.organizationId,
+                t.loanId,
+            ],
+            foreignColumns: [
+                loan.organizationId,
+                loan.id,
+            ],
+            name: 'loan_collection_pass_fk_loan',
+        })
+            .onDelete('no action')
+            .onUpdate('no action'),
+        foreignKey({
+            columns: [
+                t.organizationId,
+                t.loanInstallmentId,
+            ],
+            foreignColumns: [
+                loanInstallment.organizationId,
+                loanInstallment.id,
+            ],
+            name: 'loan_collection_pass_fk_installment',
+        })
+            .onDelete('no action')
+            .onUpdate('no action'),
+        foreignKey({
+            columns: [
+                t.organizationId,
+                t.createdByUserId,
+            ],
+            foreignColumns: [
+                member.organizationId,
+                member.userId,
+            ],
+            name: 'loan_collection_pass_fk_created_by_member',
+        })
+            .onDelete('no action')
+            .onUpdate('no action'),
+        check(
+            'loan_collection_pass_check_date',
+            sql`length(${t.passDate}) = 10 AND ${t.passDate} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`,
+        ),
+        check(
+            'loan_collection_pass_check_source',
+            sql`${t.source} IN ('LEGACY', 'MANUAL', 'PAYMENT')`,
+        ),
+    ],
+)
+
 export const payment = createPayment()
 export const paymentAllocation = createPaymentAllocation()
+
+/** The original collection receipt is the idempotent owner of its dated payments. */
+export const paymentReceipt = sqliteTable(
+    'payment_receipt',
+    {
+        organizationId: text('organization_id').notNull(),
+        paymentId: integer('payment_id').notNull(),
+        source: text('source', {
+            enum: [
+                'COLLECTION',
+                'LEGACY',
+            ],
+        })
+            .notNull()
+            .default('COLLECTION'),
+        requestFingerprint: text('request_fingerprint'),
+        responseJson: text('response_json'),
+    },
+    (t) => [
+        primaryKey({
+            name: 'payment_receipt_pk',
+            columns: [
+                t.organizationId,
+                t.paymentId,
+            ],
+        }),
+        foreignKey({
+            name: 'payment_receipt_fk_payment',
+            columns: [
+                t.organizationId,
+                t.paymentId,
+            ],
+            foreignColumns: [
+                payment.organizationId,
+                payment.id,
+            ],
+        }).onDelete('cascade'),
+        check(
+            'payment_receipt_check_source',
+            sql`${t.source} IN ('COLLECTION', 'LEGACY')`,
+        ),
+        check(
+            'payment_receipt_check_fingerprint',
+            sql`${t.requestFingerprint} IS NULL OR (length(${t.requestFingerprint}) = 64 AND ${t.requestFingerprint} NOT GLOB '*[^0-9a-f]*')`,
+        ),
+        check(
+            'payment_receipt_check_response',
+            sql`${t.responseJson} IS NULL OR (json_valid(${t.responseJson}) AND json_type(${t.responseJson}) = 'object')`,
+        ),
+        check(
+            'payment_receipt_check_collection',
+            sql`${t.source} = 'LEGACY' OR (${t.requestFingerprint} IS NOT NULL AND ${t.responseJson} IS NOT NULL)`,
+        ),
+    ],
+)
+
+/** Each item is a real payment; the original cash/fund entries remain immutable. */
+export const paymentReceiptItem = sqliteTable(
+    'payment_receipt_item',
+    {
+        organizationId: text('organization_id').notNull(),
+        paymentId: integer('payment_id').notNull(),
+        receiptPaymentId: integer('receipt_payment_id').notNull(),
+        position: integer('position').notNull(),
+        allocatedAmountMinor: integer('allocated_amount_minor').notNull(),
+        principalAmountMinor: integer('principal_amount_minor').notNull(),
+        interestAmountMinor: integer('interest_amount_minor').notNull(),
+    },
+    (t) => [
+        primaryKey({
+            name: 'payment_receipt_item_pk',
+            columns: [
+                t.organizationId,
+                t.paymentId,
+            ],
+        }),
+        unique('payment_receipt_item_receipt_position_unique').on(
+            t.organizationId,
+            t.receiptPaymentId,
+            t.position,
+        ),
+        foreignKey({
+            name: 'payment_receipt_item_fk_payment',
+            columns: [
+                t.organizationId,
+                t.paymentId,
+            ],
+            foreignColumns: [
+                payment.organizationId,
+                payment.id,
+            ],
+        }).onDelete('cascade'),
+        foreignKey({
+            name: 'payment_receipt_item_fk_receipt',
+            columns: [
+                t.organizationId,
+                t.receiptPaymentId,
+            ],
+            foreignColumns: [
+                paymentReceipt.organizationId,
+                paymentReceipt.paymentId,
+            ],
+        }).onDelete('cascade'),
+        check(
+            'payment_receipt_item_check_amounts',
+            sql`${t.allocatedAmountMinor} > 0 AND ${t.principalAmountMinor} >= 0 AND ${t.interestAmountMinor} >= 0 AND ${t.principalAmountMinor} + ${t.interestAmountMinor} = ${t.allocatedAmountMinor}`,
+        ),
+        check(
+            'payment_receipt_item_check_position',
+            sql`${t.position} > 0 AND ${t.paymentId} <> ${t.receiptPaymentId}`,
+        ),
+    ],
+)
 
 /** Tenant-scoped collector worklist; an unassigned row is historical only. */
 export const loanCollectionAssignment = sqliteTable(

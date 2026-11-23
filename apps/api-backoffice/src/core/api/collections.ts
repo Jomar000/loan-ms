@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, isNull, lt } from 'drizzle-orm'
 import { Hono } from 'hono'
 import type { ApplyGlobalResponse } from 'hono/client'
 
+import { installmentStatusSql } from '../../services/installmentStatus.js'
 import type { THonoInstance } from '../../types.js'
 import {
     apiResponseOkWrapper,
@@ -81,11 +82,12 @@ async function collectionItems(
             borrowerPublicId: borrower.publicId,
             dueDate: loanInstallment.dueDate,
             installmentNumber: loanInstallment.installmentNumber,
+            loanInstallmentPublicId: loanInstallment.publicId,
             loanNumber: loan.loanNumber,
             loanPublicId: loan.publicId,
             loanStatus: loan.status,
             paymentFrequency: loanInstallment.paymentFrequency,
-            status: loanInstallment.status,
+            status: installmentStatusSql(),
         })
         .from(loanInstallment)
         .innerJoin(
@@ -163,10 +165,10 @@ export const collectionsRoute = new Hono<THonoInstance>()
                             ctx.get('dbSchema').loanInstallment.dueDate,
                             currentManilaDate(),
                         ),
-                        eq(
-                            ctx.get('dbSchema').loanInstallment.status,
+                        inArray(installmentStatusSql(), [
                             'OVERDUE',
-                        ),
+                            'PARTIAL',
+                        ]),
                     ],
                     limit,
                 ),

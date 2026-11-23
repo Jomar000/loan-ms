@@ -10,12 +10,14 @@ import {
     fetchCollectionsForBorrower,
     fetchCollectionsForDate,
     fetchPayments,
+    passLoanInstallment,
     quotePayment,
     reversePayment,
 } from './api'
 import type {
     PaymentCreateInput,
     PaymentDraft,
+    LoanPassInput,
     PaymentListRequest,
 } from './types'
 
@@ -114,6 +116,17 @@ export function createPaymentCreateMutation(scope: {
             'create',
         ),
         mutationFn: (input: PaymentCreateInput) => createPayment(input),
+        onSuccess: invalidatePayment,
+    }))
+}
+
+export function createLoanPassMutation(scope: {
+    readonly organizationSlug: string
+}) {
+    const invalidatePayment = createPaymentInvalidation(scope)
+    return createMutation(() => ({
+        mutationKey: createTenantKey(scope.organizationSlug, 'payment', 'pass'),
+        mutationFn: (input: LoanPassInput) => passLoanInstallment(input),
         onSuccess: invalidatePayment,
     }))
 }

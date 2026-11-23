@@ -419,7 +419,7 @@ describe('Borrower profile page', () => {
     })
 
     it('generates the saved terms, signatures and repayment summary, and prints only after owner details are complete', async () => {
-        const loan = contractFixture()
+        const loan = contractFixture({ passDays: 2 })
         mocks.loanList.mockReturnValue({ data: { count: 1, data: [loan] } })
         mocks.loanDetail.mockReturnValue({ data: loan })
         const screen = await render(BorrowerProfilePageTestHarness)
@@ -432,6 +432,11 @@ describe('Borrower profile page', () => {
         await expect.element(contract).toHaveTextContent('₱7,000.00')
         await expect.element(contract).toHaveTextContent('₱1,400.00')
         await expect.element(contract).toHaveTextContent('20%')
+        await expect
+            .element(contract)
+            .toHaveTextContent(
+                'There are 2 PASS days. Original due dates remain unchanged.',
+            )
         await expect
             .element(contract)
             .toHaveTextContent('not an annual or effective interest rate')
@@ -447,6 +452,8 @@ describe('Borrower profile page', () => {
         await expect
             .element(screen.getByLabelText('Lender / business name'))
             .not.toBeInTheDocument()
+        // The lender address has a project default; clear it to exercise the missing-details guard.
+        await screen.getByLabelText('Lender’s address').fill('')
         await expect
             .element(screen.getByRole('button', { name: 'Print contract' }))
             .toBeDisabled()

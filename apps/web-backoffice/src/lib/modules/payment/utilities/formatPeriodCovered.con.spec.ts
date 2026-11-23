@@ -15,18 +15,37 @@ const allocation = (dueDate: string, installmentNumber: number) => ({
 describe('payment period covered formatting', () => {
     it('shows one installment number when a single installment is covered', () => {
         expect(formatPeriodCovered([allocation('2026-10-04', 1)])).toBe(
-            '10/04/2026- 10/04/2026 (ins. 1)',
+            '10/04/2026 (ins. 1)',
         )
     })
 
-    it('shows the first and last covered installment numbers', () => {
+    it('shows every covered date and installment number', () => {
         expect(
             formatPeriodCovered([
                 allocation('2026-10-04', 11),
                 allocation('2026-10-05', 13),
                 allocation('2026-10-06', 15),
             ]),
-        ).toBe('10/04/2026- 10/06/2026 (ins. 11-15)')
+        ).toBe(
+            '10/04/2026 (ins. 11), 10/05/2026 (ins. 13), 10/06/2026 (ins. 15)',
+        )
+    })
+
+    it('keeps skipped dates out of the covered dates and sorts chronologically', () => {
+        const allocations = [
+            allocation('2026-11-20', 17),
+            allocation('2026-11-16', 13),
+            allocation('2026-11-20', 16),
+        ]
+
+        expect(formatPeriodCovered(allocations)).toBe(
+            '11/16/2026 (ins. 13), 11/20/2026 (ins. 16), 11/20/2026 (ins. 17)',
+        )
+        expect(allocations.map((item) => item.installmentNumber)).toEqual([
+            17,
+            13,
+            16,
+        ])
     })
 
     it('labels payments without installment allocations', () => {

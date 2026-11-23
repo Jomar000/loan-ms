@@ -54,6 +54,7 @@ const installmentAllocationOutputSchema = z.object({
     installmentNumber: z.number().int().positive(),
     loanInstallmentPublicId: publicIdSchema,
     status: z.enum([
+        'PASS',
         'OVERDUE',
         'PAID',
         'PARTIAL',
@@ -62,7 +63,7 @@ const installmentAllocationOutputSchema = z.object({
     ]),
 })
 
-const paymentOutputDataSchema = z.object({
+export const paymentRecordSchema = z.object({
     allocations: z.array(installmentAllocationOutputSchema),
     amountAllocatedMinor: z.number().int().nonnegative(),
     amountReceivedMinor: z.number().int().positive(),
@@ -70,6 +71,7 @@ const paymentOutputDataSchema = z.object({
     borrowerPublicId: publicIdSchema,
     completedInstallmentsAfterPayment: z.number().int().nonnegative(),
     loanPublicId: publicIdSchema,
+    notes: z.string().nullable(),
     partialPaymentCreditAfterPaymentMinor: z.number().int().nonnegative(),
     paymentDate: z.string(),
     paymentMethod: z.string(),
@@ -107,18 +109,44 @@ export const paymentQuoteInputSchema = requireElectronicReference(
     paymentFieldsSchema.strict(),
 )
 export const paymentQuoteOutputSchema = base.outputSchema(
-    paymentOutputDataSchema.omit({
-        paymentNumber: true,
-        publicId: true,
-        status: true,
-    }),
+    paymentRecordSchema
+        .omit({
+            paymentNumber: true,
+            publicId: true,
+            status: true,
+        })
+        .extend({
+            passDates: z.array(field.vIsoDate('PASS date')),
+            additionalPassDays: z.number().int().nonnegative(),
+            recoveredPassDays: z.number().int().nonnegative(),
+            termDayAdjustment: z.number().int(),
+            passDays: z.number().int().nonnegative(),
+            expectedCompletionDate: field.vIsoDate('Expected completion date'),
+        }),
 )
 
 export const paymentCreateInputSchema = requireElectronicReference(
     paymentFieldsSchema.extend({ idempotencyKey: z.uuidv7() }).strict(),
 )
 export const paymentCreateOutputSchema = base.outputSchema(
-    paymentOutputDataSchema,
+    paymentRecordSchema.extend({
+        payments: z.array(paymentRecordSchema).min(1),
+    }),
+)
+
+export const loanPassInputSchema = z
+    .object({
+        idempotencyKey: z.uuidv7(),
+        loanInstallmentPublicId: publicIdSchema,
+        loanPublicId: publicIdSchema,
+    })
+    .strict()
+export const loanPassOutputSchema = base.outputSchema(
+    z.object({
+        expectedCompletionDate: z.string(),
+        loanPublicId: publicIdSchema,
+        passDays: z.number().int().nonnegative(),
+    }),
 )
 
 export const paymentReverseInputSchema = z
@@ -126,9 +154,7 @@ export const paymentReverseInputSchema = z
         reason: field.vText({ fieldName: 'Reversal reason', min: 3, max: 500 }),
     })
     .strict()
-export const paymentReverseOutputSchema = base.outputSchema(
-    paymentOutputDataSchema,
-)
+export const paymentReverseOutputSchema = base.outputSchema(paymentRecordSchema)
 export const paymentPublicIdInputSchema = z.object({ publicId: publicIdSchema })
 
 const paymentReadManyFiltersSchema = z.object({
@@ -141,7 +167,7 @@ export const paymentReadManyInputSchema = base.readManyInputSchema.extend({
     filters: paymentReadManyFiltersSchema.default({}),
 })
 export const paymentReadManyOutputSchema = base.paginatedOutputSchema(
-    z.array(paymentOutputDataSchema),
+    z.array(paymentRecordSchema),
 )
 
 const collectionItemOutputSchema = z.object({
@@ -151,6 +177,7 @@ const collectionItemOutputSchema = z.object({
     borrowerPublicId: publicIdSchema,
     dueDate: z.string(),
     installmentNumber: z.number().int().positive(),
+    loanInstallmentPublicId: publicIdSchema,
     loanNumber: z.string(),
     loanPublicId: publicIdSchema,
     loanStatus: z.enum([
@@ -167,6 +194,7 @@ const collectionItemOutputSchema = z.object({
     ]),
     remainingAmountMinor: z.number().int().nonnegative(),
     status: z.enum([
+        'PASS',
         'OVERDUE',
         'PAID',
         'PARTIAL',

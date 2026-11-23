@@ -2,6 +2,7 @@ import * as reportValidator from '@loanms/validator/backoffice/report'
 import { and, count, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import type { ApplyGlobalResponse } from 'hono/client'
+import { passInstallmentPredicate } from '../../services/installmentStatus.js'
 import type { THonoInstance } from '../../types.js'
 import {
     apiResponseOkWrapper,
@@ -186,6 +187,8 @@ export const reportsRoute = new Hono<THonoInstance>()
                         and(
                             eq(loanInstallment.organizationId, organizationId),
                             lt(loanInstallment.dueDate, currentManilaDate()),
+                            sql`NOT ${sql.raw(passInstallmentPredicate)}`,
+                            sql`${loanInstallment.status} <> 'WAIVED'`,
                             lt(
                                 loanInstallment.amountPaidMinor,
                                 loanInstallment.amountDueMinor,

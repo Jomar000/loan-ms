@@ -43,6 +43,7 @@
         OVERDUE: 'danger',
         PAID: 'success',
         PARTIAL: 'warning',
+        PASS: 'info',
         PENDING_APPROVAL: 'warning',
         POSTED: 'success',
         QUEUED: 'warning',

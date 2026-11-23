@@ -1,13 +1,17 @@
 <script lang="ts">
     import * as Alert from '@loanms/ui/components/alert'
+    import * as AlertDialog from '@loanms/ui/components/alert-dialog'
     import { Button } from '@loanms/ui/components/button'
     import * as Card from '@loanms/ui/components/card'
     import * as Empty from '@loanms/ui/components/empty'
     import { Input } from '@loanms/ui/components/input'
+    import * as NativeSelect from '@loanms/ui/components/native-select'
     import { Skeleton } from '@loanms/ui/components/skeleton'
+    import { Spinner } from '@loanms/ui/components/spinner'
     import * as Table from '@loanms/ui/components/table'
     import AlertCircleIcon from '@lucide/svelte/icons/alert-circle'
     import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw'
+    import { toast } from 'svelte-sonner'
     import { goto } from '$app/navigation'
     import StatusBadge from '$lib/components/dataWorkspace/StatusBadge.svelte'
     import type { AppRole } from '$lib/modules/app/utilities/navigation'
@@ -16,7 +20,12 @@
         formatDate,
     } from '$lib/modules/loan/utilities/format'
     import { useSessionContext } from '$lib/states/session'
-    import { createCollectionsDateQuery } from '../queries'
+    import { getErrorMessage } from '$lib/utilities/helpers'
+    import { createIdempotencyKeyLifecycle } from '$lib/utilities/idempotencyKey'
+    import {
+        createCollectionsDateQuery,
+        createLoanPassMutation,
+    } from '../queries'
     import type { CollectionItem } from '../types'
     import PaymentWorkflowDialog from './PaymentWorkflowDialog.svelte'
     ////////////////////
@@ -28,11 +37,16 @@
     ///////////////////
     const session = useSessionContext()
     const today = manilaDate()
+    const passIdempotencyKey = createIdempotencyKeyLifecycle()
     ///////////////
     // 03. State //
     ///////////////
     let date = $state(today)
+    let status = $state('UNPAID')
+    let isPassing = $state(false)
     let paymentOpen = $state(false)
+    let passCollection = $state<CollectionItem | null>(null)
+    let passOpen = $state(false)
     let selectedCollection = $state<CollectionItem | null>(null)
     /////////////////
     // 04. Derived //
@@ -41,6 +55,33 @@
         role === 'admin' || role === 'collector' || role === 'owner',
     )
     const canViewBorrower = $derived(role === 'admin' || role === 'owner')
+    const collections = $derived.by(() =>
+        (collectionQuery.data ?? []).filter(
+            (item) =>
+                item.dueDate === date &&
+                item.amountDueMinor > 0 &&
+                item.status !== 'WAIVED',
+        ),
+    )
+    const visibleCollections = $derived(
+        collections.filter((item) =>
+            status === 'PAID'
+                ? item.status === 'PAID' && item.remainingAmountMinor <= 0
+                : isPayable(item),
+        ),
+    )
+    const collectedMinor = $derived(
+        collections.reduce((total, item) => total + item.amountPaidMinor, 0),
+    )
+    const expectedMinor = $derived(
+        collections.reduce((total, item) => total + item.amountDueMinor, 0),
+    )
+    const uncollectedMinor = $derived(
+        Math.max(0, expectedMinor - collectedMinor),
+    )
+    const collectionRate = $derived(
+        expectedMinor === 0 ? 0 : (collectedMinor / expectedMinor) * 100,
+    )
     /////////////////
     // 05. Queries //
     /////////////////
@@ -56,25 +97,64 @@
             },
         },
     )
-    const collections = $derived(collectionQuery.data ?? [])
-    const collectedMinor = $derived(
-        collections.reduce((total, item) => total + item.amountPaidMinor, 0),
-    )
-    const expectedMinor = $derived(
-        collections.reduce((total, item) => total + item.amountDueMinor, 0),
-    )
-    const uncollectedMinor = $derived(
-        Math.max(0, expectedMinor - collectedMinor),
-    )
-    const collectionRate = $derived(
-        expectedMinor === 0 ? 0 : (collectedMinor / expectedMinor) * 100,
-    )
+    const passMutation = createLoanPassMutation({
+        get organizationSlug() {
+            return session.data.organizationSlug
+        },
+    })
     //////////////////
     // 09. Handlers //
     //////////////////
     function openPayment(collection: CollectionItem) {
+        if (!isPayable(collection)) return
         selectedCollection = collection
         paymentOpen = true
+    }
+    function openPass(collection: CollectionItem) {
+        passCollection = collection
+        passOpen = true
+    }
+    function handlePassOpenChange(open: boolean) {
+        if (isPassing) return
+        passOpen = open
+        if (!open) {
+            passCollection = null
+            passIdempotencyKey.abandonAttempt()
+        }
+    }
+    async function handlePass() {
+        if (
+            isPassing ||
+            !passCollection ||
+            !passCollection.loanInstallmentPublicId
+        )
+            return
+        const claim = passIdempotencyKey.claim({
+            loanInstallmentPublicId: passCollection.loanInstallmentPublicId,
+            loanPublicId: passCollection.loanPublicId,
+        })
+        if (!claim.ok) {
+            toast.error(
+                'Retry the unresolved PASS request without changing it.',
+            )
+            return
+        }
+        isPassing = true
+        try {
+            await passMutation.mutateAsync({
+                idempotencyKey: claim.key,
+                loanInstallmentPublicId: passCollection.loanInstallmentPublicId,
+                loanPublicId: passCollection.loanPublicId,
+            })
+            passOpen = false
+            passCollection = null
+            passIdempotencyKey.confirmSuccess()
+            toast.success('PASS recorded. Original due dates remain unchanged.')
+        } catch (error) {
+            toast.error(getErrorMessage(error, 'Could not record PASS.'))
+        } finally {
+            isPassing = false
+        }
     }
     async function openBorrower(publicId: string) {
         await goto(`/app/${role}/borrowers/${publicId}`)
@@ -82,6 +162,15 @@
     /////////////////
     // 10. Helpers //
     /////////////////
+    function isPayable(collection: CollectionItem): boolean {
+        return (
+            collection.remainingAmountMinor > 0 &&
+            collection.status !== 'PAID' &&
+            collection.status !== 'WAIVED' &&
+            (collection.loanStatus === 'ACTIVE' ||
+                collection.loanStatus === 'OVERDUE')
+        )
+    }
     function manilaDate(): string {
         const parts = new Intl.DateTimeFormat('en-CA', {
             day: '2-digit',
@@ -196,6 +285,24 @@
     <div
         class="flex min-h-80 flex-1 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-[#202020]"
     >
+        <div
+            class="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2"
+        >
+            <label
+                for="collection-status"
+                class="text-xs font-medium text-muted-foreground"
+                >Collection status</label
+            >
+            <NativeSelect.Root
+                id="collection-status"
+                bind:value={status}
+                size="sm"
+                class="w-36 text-xs"
+            >
+                <NativeSelect.Option value="UNPAID">UNPAID</NativeSelect.Option>
+                <NativeSelect.Option value="PAID">PAID</NativeSelect.Option>
+            </NativeSelect.Root>
+        </div>
         {#if collectionQuery.isPending}
             <div
                 role="status"
@@ -238,17 +345,18 @@
                     </Button>
                 </Alert.Root>
             </div>
-        {:else if collections.length === 0}
+        {:else if visibleCollections.length === 0}
             <div class="flex min-h-0 flex-1 p-3">
                 <Empty.Root
                     class="min-h-full w-full rounded-xl border border-dashed border-amber-200 bg-amber-50/30 py-8 dark:border-amber-500/20 dark:bg-amber-500/5"
                 >
                     <Empty.Header>
-                        <Empty.Title>No scheduled collections</Empty.Title>
+                        <Empty.Title
+                            >No {status.toLowerCase()} collections</Empty.Title
+                        >
                         <Empty.Description
-                            >No active installments are due on {formatDate(
-                                date,
-                            )}.</Empty.Description
+                            >No {status === 'PAID' ? 'fully paid' : 'unpaid'} installments
+                            are due on {formatDate(date)}.</Empty.Description
                         >
                     </Empty.Header>
                 </Empty.Root>
@@ -271,7 +379,8 @@
                             >
                             <Table.Head
                                 class="h-9 px-3 text-right text-xs font-semibold text-foreground"
-                                scope="col">Unpaid collection</Table.Head
+                                scope="col"
+                                >{status === 'PAID' ? 'Paid' : 'Unpaid'} collection</Table.Head
                             >
                             <Table.Head
                                 class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
@@ -311,13 +420,12 @@
                         </Table.Row>
                     </Table.Header>
                     <Table.Body>
-                        {#each collections as collection (`${collection.loanPublicId}-${collection.installmentNumber}`)}
-                            {@const isUnpaid =
-                                collection.remainingAmountMinor > 0 &&
-                                collection.status !== 'PAID' &&
-                                collection.status !== 'WAIVED'}
+                        {#each visibleCollections as collection (`${collection.loanPublicId}-${collection.installmentNumber}`)}
+                            {@const isUnpaid = isPayable(collection)}
                             {@const isOverdue =
-                                isUnpaid && collection.dueDate < today}
+                                isUnpaid &&
+                                collection.status !== 'PASS' &&
+                                collection.dueDate < today}
                             <Table.Row
                                 class="border-b border-zinc-100 transition-colors hover:bg-amber-50/60 dark:border-zinc-800/80 dark:hover:bg-amber-500/5"
                             >
@@ -335,9 +443,9 @@
                                         class="font-mono text-base font-bold tabular-nums"
                                     >
                                         {formatCurrency(
-                                            isUnpaid
-                                                ? collection.remainingAmountMinor
-                                                : 0,
+                                            status === 'PAID'
+                                                ? collection.amountPaidMinor
+                                                : collection.remainingAmountMinor,
                                         )}
                                     </p>
                                     <p
@@ -352,11 +460,13 @@
                                     >
                                         {collection.status === 'WAIVED'
                                             ? 'Waived'
-                                            : isUnpaid
-                                              ? isOverdue
-                                                  ? 'Overdue'
-                                                  : 'Unpaid'
-                                              : 'Paid'}
+                                            : collection.status === 'PASS'
+                                              ? 'PASS'
+                                              : isUnpaid
+                                                ? isOverdue
+                                                    ? 'Overdue'
+                                                    : 'Unpaid'
+                                                : 'Paid'}
                                     </p>
                                 </Table.Cell>
                                 <Table.Cell class="h-11 px-3 py-1.5">
@@ -403,7 +513,7 @@
                                         class="h-11 px-3 py-1.5 text-right"
                                     >
                                         <div class="flex justify-end gap-1.5">
-                                            {#if canRecordPayment}
+                                            {#if canRecordPayment && isUnpaid}
                                                 <Button
                                                     class="h-7 bg-amber-500 px-2 text-[11px] font-semibold text-zinc-950 shadow-none hover:bg-amber-400 dark:bg-amber-400 dark:hover:bg-amber-300"
                                                     onclick={() =>
@@ -411,6 +521,19 @@
                                                     size="sm"
                                                     >Record payment</Button
                                                 >
+                                                {#if collection.paymentFrequency === 'DAILY' && collection.loanInstallmentPublicId && isUnpaid && !isOverdue && collection.status === 'UPCOMING' && collection.amountPaidMinor === 0}
+                                                    <Button
+                                                        class="h-7 border-zinc-200 bg-white px-2 text-[11px] font-semibold text-zinc-700 shadow-none hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/10 dark:hover:text-amber-300"
+                                                        disabled={isPassing}
+                                                        onclick={() =>
+                                                            openPass(
+                                                                collection,
+                                                            )}
+                                                        size="sm"
+                                                        variant="outline"
+                                                        >PASS</Button
+                                                    >
+                                                {/if}
                                             {/if}
                                             {#if canViewBorrower}
                                                 <Button
@@ -442,3 +565,32 @@
         loanPublicId={selectedCollection.loanPublicId}
     />
 {/if}
+<AlertDialog.Root bind:open={() => passOpen, handlePassOpenChange}>
+    <AlertDialog.Content
+        class="max-h-[calc(100svh-2rem)] max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain border-amber-200/70 bg-white shadow-2xl dark:border-amber-500/20 dark:bg-[#202020]"
+    >
+        <AlertDialog.Header>
+            <AlertDialog.Title>Record PASS?</AlertDialog.Title>
+            <AlertDialog.Description>
+                {#if passCollection}
+                    No payment will be recorded for installment #{passCollection.installmentNumber}
+                    on {formatDate(passCollection.dueDate)}. Original due dates
+                    remain unchanged. Earlier overdue collections stay payable.
+                {/if}
+            </AlertDialog.Description>
+        </AlertDialog.Header>
+        <AlertDialog.Footer>
+            <AlertDialog.Cancel disabled={isPassing}>Cancel</AlertDialog.Cancel>
+            <AlertDialog.Action
+                class="bg-amber-500 font-semibold text-zinc-950 hover:bg-amber-400 dark:bg-amber-400 dark:hover:bg-amber-300"
+                disabled={isPassing}
+                onclick={handlePass}
+            >
+                {#if isPassing}
+                    <Spinner data-icon="inline-start" />
+                {/if}
+                Confirm PASS
+            </AlertDialog.Action>
+        </AlertDialog.Footer>
+    </AlertDialog.Content>
+</AlertDialog.Root>

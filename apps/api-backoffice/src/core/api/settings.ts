@@ -1,6 +1,6 @@
 import { AppError, catalog, defineError } from '@loanms/errors'
 import * as settingsValidator from '@loanms/validator/backoffice/settings'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import type { ApplyGlobalResponse } from 'hono/client'
 import { createMiddleware } from 'hono/factory'
@@ -237,7 +237,7 @@ async function readVersion(
         .get('dbClient')
         .select({
             allowAdvancePayments: systemSettings.allowAdvancePayments,
-            allowPartialPayments: systemSettings.allowPartialPayments,
+            allowPartialPayments: sql<boolean>`FALSE`.mapWith(Boolean),
             borrowerTagPolicy: systemSettings.borrowerTagPolicy,
             defaultLoanProductPublicId: loanProduct.publicId,
             defaultPaymentFrequency: systemSettings.defaultPaymentFrequency,

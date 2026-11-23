@@ -6,36 +6,46 @@ import type { CollectionItem } from '../types'
 import PaymentWorkflowDialog from './PaymentWorkflowDialogHarness.fixture.svelte'
 
 const mocks = vi.hoisted(() => ({
-    create: vi.fn(async () => ({
-        actualOutstandingBalanceAfterPaymentMinor: 826_000,
-        allocations: [
-            {
-                allocatedAmountMinor: 14_000,
-                amountDueMinor: 14_000,
-                amountPaidMinor: 14_000,
-                dueDate: '2026-10-04',
-                installmentNumber: 1,
-                loanInstallmentPublicId: '019936e2-b837-7000-8000-000000000201',
-                status: 'PAID' as const,
-            },
-        ],
-        amountAllocatedMinor: 14_000,
-        amountReceivedMinor: 14_000,
-        borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
-        completedInstallmentsAfterPayment: 1,
-        loanPublicId: '019936e2-b837-7000-8000-000000000101',
-        partialPaymentCreditAfterPaymentMinor: 0,
-        paymentDate: '2026-10-04',
-        paymentMethod: 'CASH',
-        paymentNumber: 'PAY-000001',
-        paymentTypeSnapshot: 'DAILY' as const,
-        publicId: '019936e2-b837-7000-8000-000000000301',
-        referenceNumber: null,
-        remainingInstallmentsAfterPayment: 59,
-        status: 'POSTED' as const,
-        unallocatedMinor: 0,
-    })),
+    create: vi.fn(async () => {
+        const payment = {
+            actualOutstandingBalanceAfterPaymentMinor: 826_000,
+            allocations: [
+                {
+                    allocatedAmountMinor: 14_000,
+                    amountDueMinor: 14_000,
+                    amountPaidMinor: 14_000,
+                    dueDate: '2026-10-04',
+                    installmentNumber: 1,
+                    loanInstallmentPublicId:
+                        '019936e2-b837-7000-8000-000000000201',
+                    status: 'PAID' as const,
+                },
+            ],
+            amountAllocatedMinor: 14_000,
+            amountReceivedMinor: 14_000,
+            borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
+            completedInstallmentsAfterPayment: 1,
+            loanPublicId: '019936e2-b837-7000-8000-000000000101',
+            partialPaymentCreditAfterPaymentMinor: 0,
+            paymentDate: '2026-10-04',
+            paymentMethod: 'CASH',
+            paymentNumber: 'PAY-000001',
+            paymentTypeSnapshot: 'DAILY' as const,
+            publicId: '019936e2-b837-7000-8000-000000000301',
+            referenceNumber: null,
+            remainingInstallmentsAfterPayment: 59,
+            status: 'POSTED' as const,
+            unallocatedMinor: 0,
+        }
+        return { ...payment, payments: [payment] }
+    }),
     quote: vi.fn(async () => ({
+        passDates: [] as string[],
+        additionalPassDays: 0,
+        recoveredPassDays: 0,
+        termDayAdjustment: 0,
+        passDays: 0,
+        expectedCompletionDate: '2026-12-03',
         actualOutstandingBalanceAfterPaymentMinor: 826_000,
         allocations: [],
         amountAllocatedMinor: 14_000,
@@ -90,6 +100,35 @@ vi.mock('../queries', () => ({
 }))
 
 describe('Payment workflow dialog', () => {
+    it('keeps original due dates when a PASS installment is fully settled', async () => {
+        const preview = await mocks.quote()
+        mocks.quote.mockResolvedValueOnce({
+            ...preview,
+            recoveredPassDays: 1,
+            termDayAdjustment: 0,
+        })
+        const screen = await render(PaymentWorkflowDialog, {
+            props: {
+                loanPublicId: '019936e2-b837-7000-8000-000000000101',
+                open: true,
+            },
+        })
+        await screen.getByLabelText('Amount received (PHP)').fill('140')
+        await screen
+            .getByRole('button', { name: 'Calculate allocation' })
+            .click()
+        await expect
+            .element(screen.getByText('PASS days settled: 1'))
+            .toBeVisible()
+        await expect
+            .element(
+                screen.getByText(
+                    'Original due dates and expected finish remain unchanged.',
+                ),
+            )
+            .toBeVisible()
+    })
+
     it('keeps optional notes collapsed and includes them when entered before calculating', async () => {
         mocks.quote.mockClear()
         const screen = await render(PaymentWorkflowDialog, {
@@ -138,6 +177,8 @@ describe('Payment workflow dialog', () => {
                     borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
                     dueDate: '2026-10-04',
                     installmentNumber: 1,
+                    loanInstallmentPublicId:
+                        '019936e2-b837-7000-8000-000000000201',
                     loanNumber: '__TEST-LN',
                     loanPublicId: '019936e2-b837-7000-8000-000000000101',
                     loanStatus: 'ACTIVE',
@@ -194,6 +235,7 @@ describe('Payment workflow dialog', () => {
                 borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
                 dueDate: '2026-10-04',
                 installmentNumber: 1,
+                loanInstallmentPublicId: '019936e2-b837-7000-8000-000000000201',
                 loanNumber: '__TEST-LN-coverage',
                 loanPublicId: '019936e2-b837-7000-8000-000000000101',
                 loanStatus: 'ACTIVE',
@@ -298,6 +340,55 @@ describe('Payment workflow dialog', () => {
         )
     })
 
+    it('shows the distinct payment numbers and amounts returned for a bulk receipt', async () => {
+        const original = await mocks.create()
+        const payments = [
+            0,
+            1,
+        ].map((index) => ({
+            ...original.payments[0]!,
+            publicId: `019936e2-b837-7000-8000-00000000050${index}`,
+            paymentNumber: `__TEST-DATED-${index + 1}`,
+            amountReceivedMinor: 10_000,
+            amountAllocatedMinor: 10_000,
+            allocations: [
+                {
+                    ...original.allocations[0]!,
+                    dueDate: `2026-10-0${4 + index}`,
+                    installmentNumber: index + 1,
+                    loanInstallmentPublicId: `019936e2-b837-7000-8000-00000000060${index}`,
+                },
+            ],
+        }))
+        mocks.create.mockResolvedValueOnce({
+            ...original,
+            allocations: payments.flatMap((item) => item.allocations),
+            amountAllocatedMinor: 20_000,
+            amountReceivedMinor: 20_000,
+            payments,
+        })
+        const screen = await render(PaymentWorkflowDialog, {
+            props: { loanPublicId: original.loanPublicId, open: true },
+        })
+        await screen.getByLabelText('Amount received (PHP)').fill('200')
+        await screen
+            .getByRole('button', { name: 'Calculate allocation' })
+            .click()
+        await screen.getByRole('button', { name: 'Post payment' }).click()
+        await expect
+            .element(screen.getByText('2 individual payments recorded'))
+            .toBeVisible()
+        for (const payment of payments) {
+            const number = screen.getByText(payment.paymentNumber, {
+                exact: true,
+            })
+            await expect.element(number).toBeVisible()
+            expect(number.element().parentElement?.textContent).toContain(
+                '100.00',
+            )
+        }
+    })
+
     it('clears the quote when covered dates change and permits skipping earlier unpaid dates', async () => {
         const screen = await render(PaymentWorkflowDialog, {
             props: {
@@ -308,6 +399,8 @@ describe('Payment workflow dialog', () => {
                     borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
                     dueDate: '2026-10-04',
                     installmentNumber: 1,
+                    loanInstallmentPublicId:
+                        '019936e2-b837-7000-8000-000000000201',
                     loanNumber: '__TEST-LN',
                     loanPublicId: '019936e2-b837-7000-8000-000000000101',
                     loanStatus: 'ACTIVE',
@@ -335,6 +428,14 @@ describe('Payment workflow dialog', () => {
             .element(screen.getByRole('button', { name: 'Use selected total' }))
             .toBeEnabled()
         await screen.getByRole('button', { name: 'Use selected total' }).click()
+        const preview = await mocks.quote()
+        mocks.quote.mockResolvedValueOnce({
+            ...preview,
+            passDates: ['2026-10-04'],
+            additionalPassDays: 1,
+            passDays: 1,
+            expectedCompletionDate: '2026-12-04',
+        })
         await screen
             .getByRole('button', { name: 'Calculate allocation' })
             .click()
@@ -344,6 +445,16 @@ describe('Payment workflow dialog', () => {
                 amountReceivedMinor: 10_000,
             }),
         )
+        await expect
+            .element(screen.getByText('PASS: 1 skipped days'))
+            .toBeVisible()
+        await expect
+            .element(
+                screen.getByText(
+                    'These PASS collections remain payable. PASS is recorded when you post this payment.',
+                ),
+            )
+            .toBeVisible()
     })
 
     it.each([
@@ -368,6 +479,7 @@ describe('Payment workflow dialog', () => {
                 borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
                 dueDate: '2026-10-04',
                 installmentNumber: 2,
+                loanInstallmentPublicId: '019936e2-b837-7000-8000-000000000201',
                 loanNumber: 'LN-000001',
                 loanPublicId: '019936e2-b837-7000-8000-000000000101',
                 loanStatus: 'ACTIVE',

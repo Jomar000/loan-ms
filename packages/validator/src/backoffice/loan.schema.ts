@@ -32,6 +32,7 @@ export const loanStatusSchema = z.enum([
 ])
 
 export const loanInstallmentStatusSchema = z.enum([
+    'PASS',
     'OVERDUE',
     'PAID',
     'PARTIAL',
@@ -187,6 +188,7 @@ const loanOutputDataSchema = z.object({
     loanNumber: z.string(),
     loanProductPublicId: publicIdSchema,
     partialPaymentCreditMinor: z.number().int().nonnegative(),
+    passDays: z.number().int().nonnegative(),
     principalMinor: z.number().int().positive(),
     publicId: publicIdSchema,
     releaseDate: z.string(),
@@ -238,6 +240,7 @@ export const loanReadManyOutputSchema = base.paginatedOutputSchema(
 )
 export const loanReadOutputSchema = base.outputSchema(
     loanOutputDataSchema.extend({
+        borrowerName: z.string(),
         installments: z.array(installmentOutputDataSchema),
     }),
 )

@@ -1,5 +1,5 @@
 import * as settingsValidator from '@loanms/validator/backoffice/settings'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 
 import { getActiveOrganizationId } from '../utilities/helpers.js'
 
@@ -30,7 +30,7 @@ export const defaultBorrowerTagPolicy = {
 
 export const defaultSystemSettings = {
     allowAdvancePayments: true,
-    allowPartialPayments: true,
+    allowPartialPayments: false,
     borrowerTagPolicy: defaultBorrowerTagPolicy,
     defaultLoanProductPublicId: null,
     defaultPaymentFrequency: 'DAILY' as const,
@@ -55,7 +55,7 @@ export async function readRuntimeSystemSettings(
         .get('dbClient')
         .select({
             allowAdvancePayments: systemSettings.allowAdvancePayments,
-            allowPartialPayments: systemSettings.allowPartialPayments,
+            allowPartialPayments: sql<boolean>`FALSE`.mapWith(Boolean),
             borrowerTagPolicy: systemSettings.borrowerTagPolicy,
             defaultLoanProductPublicId: loanProduct.publicId,
             defaultPaymentFrequency: systemSettings.defaultPaymentFrequency,

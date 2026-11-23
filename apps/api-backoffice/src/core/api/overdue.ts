@@ -2,6 +2,7 @@ import * as reportValidator from '@loanms/validator/backoffice/report'
 import { Hono } from 'hono'
 import type { ApplyGlobalResponse } from 'hono/client'
 
+import { passInstallmentPredicate } from '../../services/installmentStatus.js'
 import type { THonoInstance } from '../../types.js'
 import {
     apiResponsePaginatedOkWrapper,
@@ -37,6 +38,8 @@ export const overdueRoute = new Hono<THonoInstance>().on(
                AND loan.status IN ('ACTIVE', 'OVERDUE')
                AND loan_installment.due_date < strftime('%Y-%m-%d', 'now', '+8 hours')
                AND loan_installment.amount_paid_minor < loan_installment.amount_due_minor
+               AND loan_installment.status <> 'WAIVED'
+               AND NOT ${passInstallmentPredicate}
                AND (? IS NULL OR borrower.public_id = ?)
              GROUP BY loan.id
             HAVING (? IS NULL OR days_late >= ?)

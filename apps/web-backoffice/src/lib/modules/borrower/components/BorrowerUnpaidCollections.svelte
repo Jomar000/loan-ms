@@ -53,7 +53,9 @@
             .sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
     )
     const overdue = $derived(
-        (unpaid ?? []).filter((item) => item.dueDate < today),
+        (unpaid ?? []).filter(
+            (item) => item.status !== 'PASS' && item.dueDate < today,
+        ),
     )
     const overdueMinor = $derived(
         overdue.reduce(
@@ -88,7 +90,8 @@
                       ? 'border-warning-active-border text-warning-foreground'
                       : 'border-border text-muted-foreground'}
             >
-                {#if overdue.length > 0}Overdue collection{:else if loan.actualOutstandingBalanceMinor > 0}Payment
+                {#if overdue.length > 0}Overdue collection{:else if unpaid?.some((item) => item.status === 'PASS')}PASS
+                    collection{:else if loan.actualOutstandingBalanceMinor > 0}Payment
                     pending{:else}No unpaid balance{/if}
             </Badge>
         </Card.Header>

@@ -110,6 +110,7 @@ describe('System settings page', () => {
             .toHaveBeenCalledWith(
                 expect.objectContaining({
                     expectedVersion: 0,
+                    allowPartialPayments: false,
                     idempotencyKey: '019936e2-b837-7000-8000-000000000501',
                 }),
             )

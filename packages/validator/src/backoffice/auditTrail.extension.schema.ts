@@ -22,6 +22,7 @@ export const extensionAuditTrailEntityTypes = [
     'cash_transaction',
     'company_fund',
     'loan',
+    'loan_collection_pass',
     'loan_formula_profile',
     'loan_installment',
     'loan_product',

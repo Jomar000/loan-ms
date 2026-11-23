@@ -232,9 +232,9 @@
                         class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400"
                     >
                         <span
-                            class="font-mono font-medium text-zinc-700 dark:text-zinc-300"
+                            class="font-medium text-zinc-700 dark:text-zinc-300"
                         >
-                            {loan.borrowerPublicId}
+                            {loan.borrowerName || loan.borrowerPublicId}
                         </span>
                         <span
                             class="hidden text-zinc-300 sm:inline dark:text-zinc-700"
@@ -408,6 +408,20 @@
                             class="text-xs font-medium text-zinc-900 dark:text-zinc-100"
                         >
                             {formatDate(loan.firstPaymentDate)}
+                        </span>
+                    </div>
+                    <div
+                        class="grid grid-cols-[1fr_auto] items-center gap-3 border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800"
+                    >
+                        <span class="text-xs text-zinc-500 dark:text-zinc-400"
+                            >Term</span
+                        >
+                        <span
+                            class="font-mono text-xs font-medium text-zinc-900 tabular-nums dark:text-zinc-100"
+                        >
+                            {loan.formulaSnapshot.termDays} days{#if (loan.passDays ?? 0) > 0}
+                                ({loan.passDays} PASS)
+                            {/if}
                         </span>
                     </div>
                     <div

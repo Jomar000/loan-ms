@@ -2,6 +2,7 @@ import { AppError } from '@loanms/errors'
 import type { TAuditEntityType } from '@loanms/validator/backoffice/auditTrail'
 import { describe, expect, it, vi } from 'vitest'
 
+import { extensionSnapshotPolicy } from '../../../src/services/auditTrail/snapshotPolicy.extension.js'
 import type { TAuditSnapshotPolicy } from '../../../src/services/auditTrail/snapshotPolicy.js'
 import {
     createAuditRecordProjector,
@@ -36,6 +37,7 @@ const extensionPolicy = {
         account: ['providerId'],
     },
     snapshotFields: {
+        ...extensionSnapshotPolicy.snapshotFields,
         account: [
             'metadata',
             'providerId',

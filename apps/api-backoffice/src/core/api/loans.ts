@@ -15,6 +15,7 @@ import type { ApplyGlobalResponse } from 'hono/client'
 import { createMiddleware } from 'hono/factory'
 import { v7 as uuidv7 } from 'uuid'
 
+import { installmentStatusSql } from '../../services/installmentStatus.js'
 import {
     calculateLoan,
     createInstallmentSchedule,
@@ -125,7 +126,11 @@ type TLoanProduct = TFormulaSnapshot & {
 type TLoan = TFormulaSnapshot & {
     actualOutstandingBalanceMinor: number
     approvedAt: Date | null
+    borrowerFirstName: string
+    borrowerLastName: string
+    borrowerMiddleName: string | null
     borrowerPublicId: string
+    borrowerSuffix: string | null
     completedInstallmentCount: number
     createdAt: Date
     dailyPaymentAmountMinor: number
@@ -140,6 +145,7 @@ type TLoan = TFormulaSnapshot & {
     maximumPrincipalAmountMinorSnapshot: number
     minimumPrincipalAmountMinorSnapshot: number
     partialPaymentCreditMinor: number
+    passDays: number
     principalAmountMinor: number
     publicId: string
     releaseDate: null | string
@@ -230,6 +236,7 @@ const loanOutput = (loan: TLoan) => ({
     loanNumber: loan.loanNumber,
     loanProductPublicId: loan.loanProductPublicId,
     partialPaymentCreditMinor: loan.partialPaymentCreditMinor,
+    passDays: loan.passDays,
     principalMinor: loan.principalAmountMinor,
     publicId: loan.publicId,
     releaseDate: loan.releaseDate,
@@ -238,6 +245,24 @@ const loanOutput = (loan: TLoan) => ({
     totalAmountPaidMinor: loan.totalAmountPaidMinor,
     totalPayableMinor: loan.totalPayableAmountMinor,
 })
+
+const borrowerName = (
+    loan: Pick<
+        TLoan,
+        | 'borrowerFirstName'
+        | 'borrowerLastName'
+        | 'borrowerMiddleName'
+        | 'borrowerSuffix'
+    >,
+) =>
+    [
+        loan.borrowerFirstName,
+        loan.borrowerMiddleName,
+        loan.borrowerLastName,
+        loan.borrowerSuffix,
+    ]
+        .filter(Boolean)
+        .join(' ')
 
 const riskWarningFor = (tag: string) =>
     tag === 'GOOD_PAYER'
@@ -311,9 +336,13 @@ function loanSelection(ctx: Parameters<typeof getActiveOrganizationId>[0]) {
         actualOutstandingBalanceMinor: loan.actualOutstandingBalanceMinor,
         allowRenewalPrincipalChange: loan.allowRenewalPrincipalChange,
         approvedAt: loan.approvedAt,
+        borrowerFirstName: borrower.firstName,
+        borrowerLastName: borrower.lastName,
+        borrowerMiddleName: borrower.middleName,
         borrowerPublicId: sql<string>`${borrower.publicId}`.as(
             'borrower_public_id',
         ),
+        borrowerSuffix: borrower.suffix,
         completedInstallmentCount: loan.completedInstallmentCount,
         createdAt: loan.createdAt,
         dailyPaymentAmountMinor: loan.dailyPaymentAmountMinor,
@@ -345,6 +374,7 @@ function loanSelection(ctx: Parameters<typeof getActiveOrganizationId>[0]) {
             loan.minimumPrincipalAmountMinorSnapshot,
         partialCreditPolicy: loan.partialCreditPolicy,
         partialPaymentCreditMinor: loan.partialPaymentCreditMinor,
+        passDays: loan.passedDays,
         paymentFrequency: loan.paymentFrequency,
         principalAmountMinor: loan.principalAmountMinor,
         publicId: loan.publicId,
@@ -935,14 +965,7 @@ export const loansRoute = new Hono<THonoInstance>()
             const data = rows.map((row) => {
                 return {
                     ...loanOutput(row),
-                    borrowerName: [
-                        row.borrowerFirstName,
-                        row.borrowerMiddleName,
-                        row.borrowerLastName,
-                        row.borrowerSuffix,
-                    ]
-                        .filter(Boolean)
-                        .join(' '),
+                    borrowerName: borrowerName(row),
                 }
             })
             return apiResponsePaginatedOkWrapper(ctx, {
@@ -970,7 +993,7 @@ export const loansRoute = new Hono<THonoInstance>()
                     dueDate: loanInstallment.dueDate,
                     installmentNumber: loanInstallment.installmentNumber,
                     publicId: loanInstallment.publicId,
-                    status: loanInstallment.status,
+                    status: installmentStatusSql(),
                 })
                 .from(loanInstallment)
                 .where(
@@ -984,7 +1007,11 @@ export const loansRoute = new Hono<THonoInstance>()
                 )
                 .orderBy(asc(loanInstallment.installmentNumber))
             return apiResponseOkWrapper(ctx, {
-                data: { ...loanOutput(record), installments },
+                data: {
+                    ...loanOutput(record),
+                    borrowerName: borrowerName(record),
+                    installments,
+                },
             })
         },
     )
@@ -1090,7 +1117,7 @@ export const loansRoute = new Hono<THonoInstance>()
                         dueDate: loanInstallment.dueDate,
                         id: loanInstallment.id,
                         installmentNumber: loanInstallment.installmentNumber,
-                        status: loanInstallment.status,
+                        status: installmentStatusSql(),
                     })
                     .from(loanInstallment)
                     .where(
@@ -1583,7 +1610,7 @@ export const loansRoute = new Hono<THonoInstance>()
                     dueDate: loanInstallment.dueDate,
                     installmentNumber: loanInstallment.installmentNumber,
                     publicId: loanInstallment.publicId,
-                    status: loanInstallment.status,
+                    status: installmentStatusSql(),
                 })
                 .from(loanInstallment)
                 .where(

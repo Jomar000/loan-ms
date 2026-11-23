@@ -41,6 +41,7 @@ vi.mock('../queries', () => ({
             actualOutstandingBalanceMinor: 840_000,
             approvedAt: null,
             approvedByUserPublicId: null,
+            borrowerName: '__TEST Loan Borrower',
             borrowerPublicId: '019936e2-b837-7000-8000-000000000020',
             completedInstallmentCount: 0,
             createdAt: '2026-10-03T00:00:00.000Z',
@@ -216,6 +217,22 @@ describe('Loan detail page', () => {
 
         mocks.resolveApprove()
         await expect.element(confirm).not.toBeInTheDocument()
+    })
+
+    it('shows the borrower name in the loan identity header', async () => {
+        const screen = await render(LoanDetailPage, {
+            props: {
+                publicId: '019936e2-b837-7000-8000-000000000101',
+                role: 'owner',
+            },
+        })
+
+        await expect
+            .element(screen.getByText('__TEST Loan Borrower', { exact: true }))
+            .toBeVisible()
+        await expect
+            .element(screen.getByText('019936E2', { exact: true }))
+            .not.toBeInTheDocument()
     })
 
     it('offers approval beside the cash-out message for a pending owner loan', async () => {

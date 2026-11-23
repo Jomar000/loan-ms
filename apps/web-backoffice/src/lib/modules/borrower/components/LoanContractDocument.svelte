@@ -84,6 +84,10 @@
                 term.
             {/if}
             The recorded term is {loan.formulaSnapshot.termDays} days.
+            {#if (loan.passDays ?? 0) > 0}
+                There are {loan.passDays} PASS days. Original due dates remain unchanged.
+                PASS collections remain payable.
+            {/if}
         </p>
     </section>
 

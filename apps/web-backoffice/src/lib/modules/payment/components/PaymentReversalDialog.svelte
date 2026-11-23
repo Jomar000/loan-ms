@@ -72,7 +72,8 @@
             toast.success(
                 'Payment reversed and the cash-out correction was recorded.',
             )
-            handleOpenChange(false)
+            open = false
+            reason = ''
             await onReversed?.()
         } catch (error) {
             toast.error(

@@ -7,6 +7,50 @@ import {
 import { defaultBorrowerTagPolicy } from '../../src/services/systemSettings.js'
 
 describe('Borrower payment tag policy', () => {
+    it('excludes an explicit daily PASS until it receives a partial payment', () => {
+        const schedule = [
+            {
+                amountDueMinor: 100,
+                amountPaidMinor: 0,
+                dueDate: '2026-11-01',
+                manualPass: 1,
+                status: 'UPCOMING',
+            },
+        ]
+        expect(countMissedInstallments(schedule, '2026-11-04', 'DAILY')).toBe(0)
+        expect(countMissedInstallments(schedule, '2026-11-04', 'WEEKLY')).toBe(
+            1,
+        )
+        schedule[0]!.amountPaidMinor = 40
+        expect(countMissedInstallments(schedule, '2026-11-04', 'DAILY')).toBe(1)
+    })
+
+    it('does not count PASS as missed, but restores overdue when the later payment is reversed', () => {
+        const schedule = [
+            {
+                amountDueMinor: 100,
+                amountPaidMinor: 0,
+                dueDate: '2026-11-01',
+                status: 'UPCOMING',
+            },
+            {
+                amountDueMinor: 100,
+                amountPaidMinor: 100,
+                dueDate: '2026-11-02',
+                status: 'PAID',
+            },
+        ]
+        expect(countMissedInstallments(schedule, '2026-11-04', 'DAILY')).toBe(0)
+        expect(countMissedInstallments(schedule, '2026-11-04', 'WEEKLY')).toBe(
+            1,
+        )
+        schedule[0]!.amountPaidMinor = 40
+        expect(countMissedInstallments(schedule, '2026-11-04', 'DAILY')).toBe(1)
+        schedule[1]!.amountPaidMinor = 0
+        schedule[1]!.status = 'UPCOMING'
+        expect(countMissedInstallments(schedule, '2026-11-04', 'DAILY')).toBe(2)
+    })
+
     it.each([
         [
             0,
