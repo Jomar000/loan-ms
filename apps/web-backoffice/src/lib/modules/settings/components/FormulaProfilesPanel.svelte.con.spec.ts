@@ -37,8 +37,8 @@ const mocks = vi.hoisted(() => ({
         interestAmountMinor: 140_000,
         partialPaymentCreditMinor: 8_000,
         remainingInstallmentCount: 32,
-        renewalCashReleaseMinor: 252_000,
-        renewalSettlementBalanceMinor: 448_000,
+        renewalCashReleaseMinor: 700_000,
+        renewalSettlementBalanceMinor: 0,
         totalPayableMinor: 840_000,
     })),
     version: vi.fn(async () => ({ version: 2 })),
@@ -105,23 +105,21 @@ describe('Formula profiles panel', () => {
         await expect
             .element(screen.getByLabelText('Profile name'))
             .toHaveValue('Sample daily loan')
-        await expect
-            .element(
-                screen.getByLabelText('Minimum payments before renewal', {
-                    exact: true,
-                }),
-            )
-            .toHaveValue(30)
-
         await screen.getByLabelText('Installment count').fill('12')
 
+        await screen.getByRole('button', { name: 'Run preview' }).click()
         await expect
-            .element(
-                screen.getByLabelText('Minimum payments before renewal', {
-                    exact: true,
+            .poll(() => mocks.preview)
+            .toHaveBeenCalledWith(
+                expect.objectContaining({
+                    formulaProfile: expect.objectContaining({
+                        installmentCount: 12,
+                    }),
                 }),
             )
-            .toHaveValue(12)
+        await expect
+            .element(screen.getByLabelText('Minimum payments before renewal'))
+            .not.toBeInTheDocument()
     })
 
     it.each([
@@ -310,7 +308,10 @@ describe('Formula profiles panel', () => {
             .toHaveTextContent('Create formula version')
 
         await screen.getByRole('button', { name: 'Run preview' }).click()
-        await expect.element(screen.getByText('₱4,480.00')).toBeInTheDocument()
+        await expect
+            .element(screen.getByText('Cash release (principal)'))
+            .toBeVisible()
+        await expect.element(screen.getByText('₱7,000.00')).toBeVisible()
 
         await screen
             .getByRole('button', { name: 'Save immutable version' })
@@ -392,7 +393,6 @@ describe('Formula profiles panel', () => {
         await screen.getByRole('button', { name: 'New profile' }).click()
         for (const name of [
             'Term days',
-            'Minimum payments before renewal',
             'Old loan balance to settle',
             'What to do with a partial payment',
             'Allow renewal principal changes',

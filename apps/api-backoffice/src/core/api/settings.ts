@@ -1,14 +1,15 @@
 import { AppError, catalog, defineError } from '@loanms/errors'
 import * as settingsValidator from '@loanms/validator/backoffice/settings'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import type { ApplyGlobalResponse } from 'hono/client'
 import { createMiddleware } from 'hono/factory'
 import { v7 as uuidv7 } from 'uuid'
 
 import {
+    projectBorrowerTagPolicy,
     readRuntimeSystemSettings,
-    type TRuntimeSystemSettings,
+    readStoredSystemSettings,
 } from '../../services/systemSettings.js'
 import type { THonoInstance } from '../../types.js'
 import {
@@ -50,6 +51,7 @@ const privilegedGuard = createMiddleware<THonoInstance>(async (ctx, next) => {
 const settingFingerprint = async (
     input: typeof settingsValidator.systemSettingsUpdateInputSchema._output,
 ) => {
+    // Preserve the original request fingerprint for retries from older clients.
     const canonical = JSON.stringify({
         allowAdvancePayments: input.allowAdvancePayments,
         allowPartialPayments: input.allowPartialPayments,
@@ -151,6 +153,9 @@ export const settingsRoute = new Hono<THonoInstance>()
 
             const publicId = uuidv7()
             const newVersion = input.expectedVersion + 1
+            const borrowerTagPolicy = projectBorrowerTagPolicy(
+                input.borrowerTagPolicy,
+            )
             const auditData = auditTrailLogger.prepare({
                 action: 'update',
                 component: 'settings',
@@ -161,13 +166,12 @@ export const settingsRoute = new Hono<THonoInstance>()
                     newData: {
                         allowAdvancePayments: input.allowAdvancePayments,
                         allowPartialPayments: input.allowPartialPayments,
-                        borrowerTagPolicy: input.borrowerTagPolicy,
+                        borrowerTagPolicy,
                         defaultLoanProductPublicId:
                             input.defaultLoanProductPublicId,
                         defaultPaymentFrequency: input.defaultPaymentFrequency,
                         enabledPaymentFrequencies:
                             input.enabledPaymentFrequencies,
-                        requireRenewalApproval: input.requireRenewalApproval,
                         version: newVersion,
                     },
                     table: 'system_settings',
@@ -189,10 +193,10 @@ export const settingsRoute = new Hono<THonoInstance>()
                             public_id, organization_id, version, is_current,
                             default_loan_product_id, default_payment_frequency,
                             enabled_payment_frequencies, allow_partial_payments,
-                            allow_advance_payments, require_renewal_approval,
+                            allow_advance_payments,
                             borrower_tag_policy, idempotency_key, request_fingerprint,
                             created_by_user_id, created_at
-                         ) SELECT ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                         ) SELECT ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                            WHERE (? = 0 AND NOT EXISTS (
                                 SELECT 1 FROM system_settings
                                 WHERE organization_id = ? AND is_current = TRUE
@@ -207,8 +211,7 @@ export const settingsRoute = new Hono<THonoInstance>()
                         JSON.stringify(input.enabledPaymentFrequencies),
                         input.allowPartialPayments,
                         input.allowAdvancePayments,
-                        input.requireRenewalApproval,
-                        JSON.stringify(input.borrowerTagPolicy),
+                        JSON.stringify(borrowerTagPolicy),
                         input.idempotencyKey,
                         fingerprint,
                         ctx.get('user')!.id,
@@ -232,36 +235,9 @@ async function readVersion(
     ctx: Parameters<typeof getActiveOrganizationId>[0],
     version: number,
 ) {
-    const { loanProduct, systemSettings } = ctx.get('dbSchema')
-    const [row] = await ctx
-        .get('dbClient')
-        .select({
-            allowAdvancePayments: systemSettings.allowAdvancePayments,
-            allowPartialPayments: sql<boolean>`FALSE`.mapWith(Boolean),
-            borrowerTagPolicy: systemSettings.borrowerTagPolicy,
-            defaultLoanProductPublicId: loanProduct.publicId,
-            defaultPaymentFrequency: systemSettings.defaultPaymentFrequency,
-            enabledPaymentFrequencies: systemSettings.enabledPaymentFrequencies,
-            requireRenewalApproval: systemSettings.requireRenewalApproval,
-            version: systemSettings.version,
-        })
-        .from(systemSettings)
-        .leftJoin(
-            loanProduct,
-            and(
-                eq(loanProduct.organizationId, systemSettings.organizationId),
-                eq(loanProduct.id, systemSettings.defaultLoanProductId),
-            ),
-        )
-        .where(
-            and(
-                eq(systemSettings.organizationId, getActiveOrganizationId(ctx)),
-                eq(systemSettings.version, version),
-            ),
-        )
-        .limit(1)
+    const row = await readStoredSystemSettings(ctx, version)
     if (!row) throw new AppError(systemSettingsConflict)
-    return row as TRuntimeSystemSettings
+    return row
 }
 
 export default settingsRoute

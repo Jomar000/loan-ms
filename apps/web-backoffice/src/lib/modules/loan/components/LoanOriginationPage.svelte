@@ -456,7 +456,7 @@
                                 <dt
                                     class="text-xs text-zinc-500 dark:text-zinc-400"
                                 >
-                                    Principal
+                                    Cash release (principal)
                                 </dt>
                                 <dd
                                     class="font-mono text-xs font-semibold text-zinc-900 tabular-nums dark:text-zinc-100"

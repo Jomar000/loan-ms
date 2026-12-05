@@ -45,20 +45,27 @@ export const borrowerTagThresholdSchema = z
         }
     })
 
-export const borrowerTagPolicySchema = z
+const borrowerTagPolicyUpdateSchema = z
     .object({
         allowManualOverride: z.boolean(),
         automaticTaggingEnabled: z.boolean(),
-        blockNewLoanForScammer: z.boolean(),
+        // Older clients may still send retired settings.
+        blockNewLoanForScammer: z.boolean().optional(),
         daily: borrowerTagThresholdSchema,
         monthly: borrowerTagThresholdSchema,
-        requireBadPayerRenewalApproval: z.boolean(),
+        requireBadPayerRenewalApproval: z.boolean().optional(),
         requireOverrideReason: z.boolean(),
-        requireScammerRenewalApproval: z.boolean(),
+        requireScammerRenewalApproval: z.boolean().optional(),
         showHistoricalWorstTag: z.boolean(),
         weekly: borrowerTagThresholdSchema,
     })
     .strict()
+
+export const borrowerTagPolicySchema = borrowerTagPolicyUpdateSchema.omit({
+    blockNewLoanForScammer: true,
+    requireBadPayerRenewalApproval: true,
+    requireScammerRenewalApproval: true,
+})
 
 const systemSettingsDataSchema = z
     .object({
@@ -77,7 +84,6 @@ const systemSettingsDataSchema = z
                     values: ctx.value,
                 })
             }),
-        requireRenewalApproval: z.boolean(),
     })
     .strict()
     .check((ctx) => {
@@ -101,9 +107,11 @@ export const systemSettingsOutputSchema = systemSettingsDataSchema.extend({
 })
 
 export const systemSettingsUpdateInputSchema = systemSettingsDataSchema
-    .extend({
+    .safeExtend({
+        borrowerTagPolicy: borrowerTagPolicyUpdateSchema,
         expectedVersion: z.number().int().nonnegative(),
         idempotencyKey: z.uuidv7(),
+        requireRenewalApproval: z.boolean().optional(),
     })
     .strict()
 

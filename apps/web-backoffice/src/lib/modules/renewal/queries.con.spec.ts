@@ -1,26 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-    createRenewal: vi.fn(async () => ({ publicId: 'renewal-id' })),
     fetchRenewals: vi.fn(async () => ({
         count: 0,
         data: [],
         limit: 25,
         offset: 0,
     })),
-    invalidateQueries: vi.fn(async () => undefined),
-    quoteRenewal: vi.fn(async () => ({ cashReleaseAmountMinor: 252_000 })),
 }))
 
 vi.mock('@tanstack/svelte-query', () => ({
-    createMutation: (factory: () => unknown) => factory(),
     createQuery: (factory: () => unknown) => factory(),
-    useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
 }))
 
 vi.mock('./api', () => mocks)
 
-import { createRenewalCreateMutation, createRenewalListQuery } from './queries'
+import { createRenewalListQuery } from './queries'
 
 describe('Renewal query utilities', () => {
     beforeEach(() => {
@@ -60,38 +55,5 @@ describe('Renewal query utilities', () => {
                 sortOrder: 'desc',
             },
         ])
-    })
-
-    it('invalidates renewal, loan, collection, and borrower data after confirmation', async () => {
-        const create = createRenewalCreateMutation({
-            organizationSlug: 'alpha',
-        }) as unknown as {
-            mutationFn: (value: unknown) => Promise<unknown>
-            onSuccess: () => Promise<void>
-        }
-
-        await create.mutationFn({ renewalPrincipalMinor: 700_000 })
-        await create.onSuccess()
-
-        expect(mocks.createRenewal).toHaveBeenCalledWith({
-            renewalPrincipalMinor: 700_000,
-        })
-        for (const family of [
-            'renewal',
-            'loan',
-            'collection',
-            'borrower',
-            'companyFund',
-            'overdue',
-            'report',
-        ]) {
-            expect(mocks.invalidateQueries).toHaveBeenCalledWith({
-                queryKey: [
-                    'alpha',
-                    family,
-                ],
-            })
-        }
-        expect(mocks.invalidateQueries).toHaveBeenCalledTimes(7)
     })
 })

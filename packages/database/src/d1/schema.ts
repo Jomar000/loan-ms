@@ -152,14 +152,15 @@ const loanRenewalStatusValues = [
 export type TBorrowerTagPolicy = {
     allowManualOverride: boolean
     automaticTaggingEnabled: boolean
-    blockNewLoanForScammer: boolean
     daily: TBorrowerTagThreshold
     monthly: TBorrowerTagThreshold
-    requireBadPayerRenewalApproval: boolean
     requireOverrideReason: boolean
-    requireScammerRenewalApproval: boolean
     showHistoricalWorstTag: boolean
     weekly: TBorrowerTagThreshold
+    // Older settings versions may still store these keys.
+    blockNewLoanForScammer?: boolean
+    requireBadPayerRenewalApproval?: boolean
+    requireScammerRenewalApproval?: boolean
 }
 
 export type TBorrowerTagThreshold = {

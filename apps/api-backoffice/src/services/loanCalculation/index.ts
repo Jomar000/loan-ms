@@ -94,7 +94,6 @@ export type TPaymentAllocationResult = {
 export type TRenewalQuoteInput = {
     installments: readonly TInstallmentPaymentState[]
     renewalPrincipalAmountCents: number
-    minimumRenewalCompletedInstallments: number
     partialCreditPolicy: TPartialCreditPolicy
     renewalSettlementMethod: TRenewalSettlementMethod
 }
@@ -102,7 +101,6 @@ export type TRenewalQuoteInput = {
 export type TRenewalQuote = {
     completedInstallmentCount: number
     remainingInstallmentCount: number
-    isEligibleForRenewal: boolean
     partialPaymentCreditCents: number
     totalPayableAmountCents: number
     totalPaidAmountCents: number
@@ -671,10 +669,6 @@ export function calculateRenewalQuote(
     )
     assertPartialCreditPolicy(input.partialCreditPolicy)
     assertRenewalSettlementMethod(input.renewalSettlementMethod)
-    assertSafeNonNegativeInteger(
-        input.minimumRenewalCompletedInstallments,
-        'Minimum renewal completed installments',
-    )
 
     const completed = completedInstallmentCount(input.installments)
     const incomplete = input.installments.filter(
@@ -708,11 +702,14 @@ export function calculateRenewalQuote(
     const cashDifferenceCents =
         input.renewalPrincipalAmountCents - renewalSettlementBalanceCents
 
+    const manualReviewCreditCents =
+        input.partialCreditPolicy === 'MANUAL_REVIEW'
+            ? partialPaymentCreditCents
+            : 0
+
     return {
         completedInstallmentCount: completed,
         remainingInstallmentCount: input.installments.length - completed,
-        isEligibleForRenewal:
-            completed >= input.minimumRenewalCompletedInstallments,
         partialPaymentCreditCents,
         totalPayableAmountCents,
         totalPaidAmountCents,
@@ -726,11 +723,8 @@ export function calculateRenewalQuote(
             input.partialCreditPolicy === 'REFUND'
                 ? partialPaymentCreditCents
                 : 0,
-        manualReviewCreditCents:
-            input.partialCreditPolicy === 'MANUAL_REVIEW'
-                ? partialPaymentCreditCents
-                : 0,
-        requiresManualReview: input.partialCreditPolicy === 'MANUAL_REVIEW',
+        manualReviewCreditCents,
+        requiresManualReview: manualReviewCreditCents > 0,
         cashReleaseAmountCents: Math.max(0, cashDifferenceCents),
         additionalSettlementDueCents: Math.max(0, -cashDifferenceCents),
     }

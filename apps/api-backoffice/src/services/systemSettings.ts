@@ -6,7 +6,6 @@ import { getActiveOrganizationId } from '../utilities/helpers.js'
 export const defaultBorrowerTagPolicy = {
     allowManualOverride: true,
     automaticTaggingEnabled: true,
-    blockNewLoanForScammer: false,
     daily: {
         badPayerMaximumMissedInstallments: 6,
         goodPayerMaximumMissedInstallments: 2,
@@ -17,9 +16,7 @@ export const defaultBorrowerTagPolicy = {
         goodPayerMaximumMissedInstallments: 2,
         scammerMinimumMissedInstallments: 7,
     },
-    requireBadPayerRenewalApproval: true,
     requireOverrideReason: true,
-    requireScammerRenewalApproval: true,
     showHistoricalWorstTag: true,
     weekly: {
         badPayerMaximumMissedInstallments: 6,
@@ -39,16 +36,30 @@ export const defaultSystemSettings = {
         'WEEKLY',
         'MONTHLY',
     ],
-    requireRenewalApproval: true,
     version: 0,
 } satisfies typeof settingsValidator.systemSettingsOutputSchema._output
 
 export type TRuntimeSystemSettings =
     typeof settingsValidator.systemSettingsOutputSchema._output
 
-export async function readRuntimeSystemSettings(
+export function projectBorrowerTagPolicy(
+    policy: TRuntimeSystemSettings['borrowerTagPolicy'],
+): TRuntimeSystemSettings['borrowerTagPolicy'] {
+    return {
+        allowManualOverride: policy.allowManualOverride,
+        automaticTaggingEnabled: policy.automaticTaggingEnabled,
+        daily: policy.daily,
+        monthly: policy.monthly,
+        requireOverrideReason: policy.requireOverrideReason,
+        showHistoricalWorstTag: policy.showHistoricalWorstTag,
+        weekly: policy.weekly,
+    }
+}
+
+export async function readStoredSystemSettings(
     ctx: Parameters<typeof getActiveOrganizationId>[0],
-): Promise<TRuntimeSystemSettings> {
+    version?: number,
+): Promise<TRuntimeSystemSettings | null> {
     const { loanProduct, systemSettings } = ctx.get('dbSchema')
     const organizationId = getActiveOrganizationId(ctx)
     const [row] = await ctx
@@ -60,7 +71,6 @@ export async function readRuntimeSystemSettings(
             defaultLoanProductPublicId: loanProduct.publicId,
             defaultPaymentFrequency: systemSettings.defaultPaymentFrequency,
             enabledPaymentFrequencies: systemSettings.enabledPaymentFrequencies,
-            requireRenewalApproval: systemSettings.requireRenewalApproval,
             version: systemSettings.version,
         })
         .from(systemSettings)
@@ -74,10 +84,22 @@ export async function readRuntimeSystemSettings(
         .where(
             and(
                 eq(systemSettings.organizationId, organizationId),
-                eq(systemSettings.isCurrent, true),
+                version === undefined
+                    ? eq(systemSettings.isCurrent, true)
+                    : eq(systemSettings.version, version),
             ),
         )
         .limit(1)
 
-    return (row as TRuntimeSystemSettings | undefined) ?? defaultSystemSettings
+    if (!row) return null
+    return {
+        ...row,
+        borrowerTagPolicy: projectBorrowerTagPolicy(row.borrowerTagPolicy),
+    }
+}
+
+export async function readRuntimeSystemSettings(
+    ctx: Parameters<typeof getActiveOrganizationId>[0],
+): Promise<TRuntimeSystemSettings> {
+    return (await readStoredSystemSettings(ctx)) ?? defaultSystemSettings
 }

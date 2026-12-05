@@ -105,8 +105,8 @@
                     Renewals
                 </h1>
                 <p class="mt-1 text-xs/5 text-zinc-500 dark:text-zinc-400">
-                    Server-posted renewals preserve the old/new loan link,
-                    settlement, partial-credit handling, and cash release.
+                    History of linked loan renewals, settlements, and cash
+                    releases.
                 </p>
             </div>
             <div class="flex shrink-0 items-center gap-2">

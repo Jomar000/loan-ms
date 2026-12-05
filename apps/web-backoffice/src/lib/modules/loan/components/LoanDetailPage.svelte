@@ -131,9 +131,9 @@
     async function handleBack() {
         await goto(`/app/${role}/loans`)
     }
-    async function handleRenew() {
+    async function handleNewLoan(borrowerPublicId: string) {
         await goto(
-            `/app/${role}/renewals/new?previousLoanPublicId=${encodeURIComponent(publicId)}`,
+            `/app/${role}/loans/new?borrowerPublicId=${encodeURIComponent(borrowerPublicId)}`,
         )
     }
     /////////////////
@@ -285,11 +285,11 @@
                         <Button
                             class="h-8 border-zinc-200 bg-white px-2.5 text-xs shadow-none hover:border-amber-300 hover:bg-amber-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/10"
                             disabled={isActionLocked}
-                            onclick={handleRenew}
+                            onclick={() => handleNewLoan(loan.borrowerPublicId)}
                             size="sm"
                             variant="outline"
                         >
-                            Renew loan
+                            New loan
                         </Button>
                     {/if}
                 </div>

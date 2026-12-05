@@ -161,7 +161,6 @@
             defaultPaymentFrequency: settings.defaultPaymentFrequency,
             enabledPaymentFrequencies: settings.enabledPaymentFrequencies,
             expectedVersion: settings.version,
-            requireRenewalApproval: settings.requireRenewalApproval,
         }
     }
 </script>
@@ -187,9 +186,8 @@
                     System settings
                 </h2>
                 <p class="max-w-2xl text-xs text-zinc-500 dark:text-zinc-400">
-                    Configure lending defaults, borrower risk rules, and
-                    calculation policies from one controlled workspace. Existing
-                    loans retain their contractual snapshots.
+                    Configure lending defaults, borrower payment tags, and
+                    calculation policies.
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -327,16 +325,6 @@
                                 type="checkbox"
                             />
                         </label>
-                        <label
-                            class="flex min-h-11 items-center justify-between gap-4 rounded-xl border border-border/70 bg-background px-3.5 text-sm shadow-sm transition-colors hover:bg-muted/30"
-                        >
-                            Require renewal approval
-                            <input
-                                bind:checked={draft.requireRenewalApproval}
-                                disabled={isLocked}
-                                type="checkbox"
-                            />
-                        </label>
                     </Card.Content>
                 </Card.Root>
                 <Card.Root
@@ -453,12 +441,11 @@
                             </div>
                             <div>
                                 <Card.Title class="tracking-tight"
-                                    >Risk and override policy</Card.Title
+                                    >Tag overrides and history</Card.Title
                                 >
                                 <Card.Description>
-                                    These protections affect future loan and
-                                    renewal decisions; sensitive overrides
-                                    remain audited.
+                                    Manage manual overrides, required reasons,
+                                    and historical borrower tags.
                                 </Card.Description>
                             </div>
                         </div>
@@ -466,39 +453,6 @@
                     <Card.Content
                         class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
                     >
-                        <label
-                            class="flex min-h-11 items-center justify-between gap-4 rounded-xl border border-border/70 bg-background px-3.5 text-sm shadow-sm transition-colors hover:bg-muted/30"
-                            >Require Bad Payer renewal approval<input
-                                bind:checked={
-                                    draft.borrowerTagPolicy
-                                        .requireBadPayerRenewalApproval
-                                }
-                                disabled={isLocked}
-                                type="checkbox"
-                            /></label
-                        >
-                        <label
-                            class="flex min-h-11 items-center justify-between gap-4 rounded-xl border border-border/70 bg-background px-3.5 text-sm shadow-sm transition-colors hover:bg-muted/30"
-                            >Require Scammer renewal approval<input
-                                bind:checked={
-                                    draft.borrowerTagPolicy
-                                        .requireScammerRenewalApproval
-                                }
-                                disabled={isLocked}
-                                type="checkbox"
-                            /></label
-                        >
-                        <label
-                            class="flex min-h-11 items-center justify-between gap-4 rounded-xl border border-border/70 bg-background px-3.5 text-sm shadow-sm transition-colors hover:bg-muted/30"
-                            >Block new loans for Scammer<input
-                                bind:checked={
-                                    draft.borrowerTagPolicy
-                                        .blockNewLoanForScammer
-                                }
-                                disabled={isLocked}
-                                type="checkbox"
-                            /></label
-                        >
                         <label
                             class="flex min-h-11 items-center justify-between gap-4 rounded-xl border border-border/70 bg-background px-3.5 text-sm shadow-sm transition-colors hover:bg-muted/30"
                             >Allow manual overrides<input

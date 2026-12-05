@@ -38,7 +38,6 @@ let productPublicId: string
 const tagPolicy = {
     allowManualOverride: true,
     automaticTaggingEnabled: true,
-    blockNewLoanForScammer: false,
     daily: {
         badPayerMaximumMissedInstallments: 1,
         goodPayerMaximumMissedInstallments: 0,
@@ -49,9 +48,7 @@ const tagPolicy = {
         goodPayerMaximumMissedInstallments: 2,
         scammerMinimumMissedInstallments: 7,
     },
-    requireBadPayerRenewalApproval: true,
     requireOverrideReason: true,
-    requireScammerRenewalApproval: true,
     showHistoricalWorstTag: true,
     weekly: {
         badPayerMaximumMissedInstallments: 6,
@@ -83,7 +80,6 @@ const updateSettings = async (
             ],
             expectedVersion,
             idempotencyKey: uuidv7(),
-            requireRenewalApproval: true,
             ...overrides,
         },
         cookie: ownerCookie,

@@ -37,7 +37,6 @@ const updateBody = (idempotencyKey: string, expectedVersion = 0) => ({
     borrowerTagPolicy: {
         allowManualOverride: true,
         automaticTaggingEnabled: true,
-        blockNewLoanForScammer: true,
         daily: {
             badPayerMaximumMissedInstallments: 5,
             goodPayerMaximumMissedInstallments: 1,
@@ -48,9 +47,7 @@ const updateBody = (idempotencyKey: string, expectedVersion = 0) => ({
             goodPayerMaximumMissedInstallments: 2,
             scammerMinimumMissedInstallments: 7,
         },
-        requireBadPayerRenewalApproval: true,
         requireOverrideReason: true,
-        requireScammerRenewalApproval: true,
         showHistoricalWorstTag: true,
         weekly: {
             badPayerMaximumMissedInstallments: 6,
@@ -66,7 +63,6 @@ const updateBody = (idempotencyKey: string, expectedVersion = 0) => ({
     ] as const,
     expectedVersion,
     idempotencyKey,
-    requireRenewalApproval: true,
 })
 
 beforeAll(async () => {
@@ -131,6 +127,7 @@ describe('System settings API', () => {
             .select({
                 allowPartialPayments:
                     dbSchema.systemSettings.allowPartialPayments,
+                borrowerTagPolicy: dbSchema.systemSettings.borrowerTagPolicy,
                 current: dbSchema.systemSettings.isCurrent,
                 version: dbSchema.systemSettings.version,
             })
@@ -166,6 +163,7 @@ describe('System settings API', () => {
         expect(persisted).toEqual([
             {
                 allowPartialPayments: false,
+                borrowerTagPolicy: body.borrowerTagPolicy,
                 current: true,
                 version: 1,
             },
@@ -188,5 +186,89 @@ describe('System settings API', () => {
         expect(isolatedJson.data.version).toBe(0)
         expect(staleError.status).toBe(409)
         expect(staleErrorJson.error.code).toBe('CONFLICT')
+    })
+
+    it('hides retired settings from old versions and replays an older client request', async () => {
+        const { systemSettings } = dbSchema
+        const db = dbClient(env.LOANMSBOFC_D1)
+        const body = updateBody(uuidv7(), 1)
+        const borrowerTagPolicy = {
+            ...body.borrowerTagPolicy,
+            blockNewLoanForScammer: true,
+            requireBadPayerRenewalApproval: true,
+            requireScammerRenewalApproval: true,
+        }
+        await db.batch([
+            db
+                .update(systemSettings)
+                .set({ isCurrent: false })
+                .where(
+                    eq(
+                        systemSettings.organizationId,
+                        TEST_PRIMARY_ORGANIZATION_ID,
+                    ),
+                ),
+            db.insert(systemSettings).values({
+                allowAdvancePayments: body.allowAdvancePayments,
+                allowPartialPayments: false,
+                borrowerTagPolicy,
+                createdByUserId: TEST_OWNER_USER_ID,
+                defaultPaymentFrequency: body.defaultPaymentFrequency,
+                enabledPaymentFrequencies: [...body.enabledPaymentFrequencies],
+                idempotencyKey: body.idempotencyKey,
+                organizationId: TEST_PRIMARY_ORGANIZATION_ID,
+                publicId: uuidv7(),
+                requireRenewalApproval: true,
+                // Hash of this request under the settings contract that saved version 2.
+                requestFingerprint:
+                    '39258d68841bc788fa651db90d23604c3d0f3cf0078cb42e865d1d7bf88c6736',
+                version: 2,
+            }),
+        ])
+
+        const current = await getTestingRequest('/api/settings/current', {
+            cookie: ownerCookie,
+        })
+        expect(current.status).toBe(200)
+        const currentJson =
+            await current.json<TApiResponseOk<TSystemSettings>>()
+        expect(currentJson.data.borrowerTagPolicy).toEqual(
+            body.borrowerTagPolicy,
+        )
+        expect(currentJson.data).not.toHaveProperty('requireRenewalApproval')
+        expect(currentJson.data.version).toBe(2)
+
+        const next = await postTestingRequest('/api/settings/update', {
+            body: {
+                ...updateBody(uuidv7(), 2),
+                borrowerTagPolicy,
+                requireRenewalApproval: true,
+            },
+            cookie: ownerCookie,
+        })
+        expect(next.status).toBe(200)
+        const nextJson = await next.json<TApiResponseOk<TSystemSettings>>()
+        expect(nextJson.data).toEqual({ ...currentJson.data, version: 3 })
+        const [stored] = await db
+            .select({ borrowerTagPolicy: systemSettings.borrowerTagPolicy })
+            .from(systemSettings)
+            .where(
+                and(
+                    eq(
+                        systemSettings.organizationId,
+                        TEST_PRIMARY_ORGANIZATION_ID,
+                    ),
+                    eq(systemSettings.version, 3),
+                ),
+            )
+        expect(stored?.borrowerTagPolicy).toEqual(body.borrowerTagPolicy)
+
+        const replay = await postTestingRequest('/api/settings/update', {
+            body: { ...body, borrowerTagPolicy, requireRenewalApproval: true },
+            cookie: ownerCookie,
+        })
+        expect(replay.status).toBe(200)
+        expect(replay.headers.get('audit-event-recorded')).toBeNull()
+        expect(await replay.json()).toEqual(currentJson)
     })
 })

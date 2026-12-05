@@ -141,6 +141,10 @@ describe('Loan origination page', () => {
         expect(mocks.quote).toHaveBeenCalledWith(
             expect.objectContaining({ principalMinor: 300_000 }),
         )
+        await expect
+            .element(screen.getByText('Cash release (principal)'))
+            .toBeVisible()
+        await expect.element(screen.getByText('₱3,000.00')).toBeVisible()
         await expect.element(screen.getByText('₱3,600.00')).toBeVisible()
         await expect
             .element(screen.getByText('₱140.00 × 25 + ₱100.00 final'))
@@ -148,9 +152,14 @@ describe('Loan origination page', () => {
         await screen
             .getByRole('button', { name: 'Create loan for approval' })
             .click()
-        expect(mocks.create).toHaveBeenCalledWith(
-            expect.objectContaining({ principalMinor: 300_000 }),
-        )
+        expect(mocks.create).toHaveBeenCalledWith({
+            borrowerPublicId: '019936e2-b837-7000-8000-000000000020',
+            firstPaymentDate: '2026-10-08',
+            idempotencyKey: expect.any(String),
+            loanProductPublicId: '019936e2-b837-7000-8000-000000000010',
+            principalMinor: 300_000,
+            releaseDate: '2026-10-07',
+        })
     })
 
     it('shows the server-calculated quote and only then enables loan creation', async () => {

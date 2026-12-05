@@ -474,7 +474,6 @@ describe('Loan origination API', () => {
                         installmentCount: 60,
                         interestMethod: 'FLAT_PERCENTAGE',
                         interestRateBasisPoints: 2_000,
-                        minimumRenewalCompletedInstallments: 30,
                         name: '__TEST-Collection Formula',
                         partialCreditPolicy: 'CARRY_FORWARD',
                         paymentFrequency: 'DAILY',
@@ -609,7 +608,7 @@ describe('Loan origination API', () => {
         expect(stored).toMatchObject({
             installmentCount: 26,
             termDays: 26,
-            minCompletedInstallments: 26,
+            minCompletedInstallments: 0,
             installmentAmountMinor: 14_000,
         })
         const schedule = await db
@@ -693,14 +692,13 @@ describe('Loan origination API', () => {
         expect(repeated.status).toBe(404)
     })
 
-    it('enforces enabled payment frequencies and the configured Scammer origination block', async () => {
+    it('enforces enabled payment frequencies and accepts tagged borrowers with legacy blocking settings', async () => {
         const settingsBody = {
             allowAdvancePayments: true,
             allowPartialPayments: true,
             borrowerTagPolicy: {
                 allowManualOverride: true,
                 automaticTaggingEnabled: true,
-                blockNewLoanForScammer: false,
                 daily: {
                     badPayerMaximumMissedInstallments: 6,
                     goodPayerMaximumMissedInstallments: 2,
@@ -711,9 +709,7 @@ describe('Loan origination API', () => {
                     goodPayerMaximumMissedInstallments: 2,
                     scammerMinimumMissedInstallments: 7,
                 },
-                requireBadPayerRenewalApproval: true,
                 requireOverrideReason: true,
-                requireScammerRenewalApproval: true,
                 showHistoricalWorstTag: true,
                 weekly: {
                     badPayerMaximumMissedInstallments: 6,
@@ -723,7 +719,13 @@ describe('Loan origination API', () => {
             },
             defaultLoanProductPublicId: null,
             idempotencyKey: uuidv7(),
-            requireRenewalApproval: true,
+        }
+        const loanInput = {
+            borrowerPublicId,
+            firstPaymentDate: '2026-10-10',
+            loanProductPublicId,
+            principalMinor: 7_000_00,
+            releaseDate: '2026-10-09',
         }
         const disabled = await postTestingRequest('/api/settings/update', {
             body: {
@@ -735,13 +737,7 @@ describe('Loan origination API', () => {
             cookie: ownerCookie,
         })
         const disabledQuote = await postTestingRequest('/api/loans/quote', {
-            body: {
-                borrowerPublicId,
-                firstPaymentDate: '2026-10-10',
-                loanProductPublicId,
-                principalMinor: 7_000_00,
-                releaseDate: '2026-10-09',
-            },
+            body: loanInput,
             cookie: ownerCookie,
         })
         const db = dbClient(env.LOANMSBOFC_D1)
@@ -749,13 +745,9 @@ describe('Loan origination API', () => {
             .update(dbSchema.borrower)
             .set({ paymentTag: 'SCAMMER', systemPaymentTag: 'SCAMMER' })
             .where(eq(dbSchema.borrower.publicId, borrowerPublicId))
-        const blocked = await postTestingRequest('/api/settings/update', {
+        const enabled = await postTestingRequest('/api/settings/update', {
             body: {
                 ...settingsBody,
-                borrowerTagPolicy: {
-                    ...settingsBody.borrowerTagPolicy,
-                    blockNewLoanForScammer: true,
-                },
                 defaultPaymentFrequency: 'DAILY',
                 enabledPaymentFrequencies: [
                     'DAILY',
@@ -767,21 +759,49 @@ describe('Loan origination API', () => {
             },
             cookie: ownerCookie,
         })
-        const blockedQuote = await postTestingRequest('/api/loans/quote', {
-            body: {
-                borrowerPublicId,
-                firstPaymentDate: '2026-10-10',
-                loanProductPublicId,
-                principalMinor: 7_000_00,
-                releaseDate: '2026-10-09',
-            },
+        expect(enabled.status).toBe(200)
+        await db
+            .update(dbSchema.systemSettings)
+            .set({
+                borrowerTagPolicy: {
+                    ...settingsBody.borrowerTagPolicy,
+                    blockNewLoanForScammer: true,
+                },
+            })
+            .where(
+                and(
+                    eq(
+                        dbSchema.systemSettings.organizationId,
+                        TEST_PRIMARY_ORGANIZATION_ID,
+                    ),
+                    eq(dbSchema.systemSettings.isCurrent, true),
+                ),
+            )
+        const quote = await postTestingRequest('/api/loans/quote', {
+            body: loanInput,
+            cookie: ownerCookie,
+        })
+        const create = await postTestingRequest('/api/loans/create', {
+            body: { ...loanInput, idempotencyKey: uuidv7() },
             cookie: ownerCookie,
         })
 
         expect(disabled.status).toBe(200)
         expect(disabledQuote.status).toBe(409)
-        expect(blocked.status).toBe(200)
-        expect(blockedQuote.status).toBe(409)
+        expect(quote.status).toBe(200)
+        expect(
+            (await quote.json<TApiResponseOk<{ riskWarning: string }>>()).data,
+        ).toMatchObject({
+            riskWarning: 'Borrower is currently tagged SCAMMER.',
+        })
+        expect(create.status).toBe(201)
+        expect(
+            (
+                await create.json<
+                    TApiResponseOk<{ borrowerPublicId: string; status: string }>
+                >()
+            ).data,
+        ).toMatchObject({ borrowerPublicId, status: 'PENDING_APPROVAL' })
     })
     it('keeps loan and product pages within a fixed query budget and paginates tied dates consistently', async () => {
         const db = dbClient(env.LOANMSBOFC_D1)

@@ -38,8 +38,6 @@ const mocks = vi.hoisted(() => ({
     goto: vi.fn(async () => undefined),
     paymentCreate: vi.fn(),
     paymentQuote: vi.fn(),
-    renewalCreate: vi.fn(),
-    renewalQuote: vi.fn(),
 }))
 
 vi.mock('$app/navigation', () => ({ goto: mocks.goto }))
@@ -98,9 +96,7 @@ vi.mock('./loan/queries', async (importOriginal) => ({
     createLoanCreateMutation: () => ({ mutateAsync: vi.fn() }),
     createLoanDetailQuery: () => ({
         data: {
-            formulaSnapshot: { paymentFrequency: 'DAILY' },
-            loanNumber: 'LN-000001',
-            principalMinor: 700_000,
+            borrowerPublicId: '019936e2-b837-7000-8000-000000000001',
         },
         isPending: false,
     }),
@@ -136,10 +132,6 @@ vi.mock('./payment/queries', async (importOriginal) => ({
     }),
     createPaymentCreateMutation: () => ({ mutateAsync: mocks.paymentCreate }),
     createPaymentQuoteMutation: () => ({ mutateAsync: mocks.paymentQuote }),
-}))
-vi.mock('./renewal/queries', () => ({
-    createRenewalCreateMutation: () => ({ mutateAsync: mocks.renewalCreate }),
-    createRenewalQuoteMutation: () => ({ mutateAsync: mocks.renewalQuote }),
 }))
 vi.mock('./companyFund/queries', () => ({
     createCapitalInjectionMutation: () => ({ mutateAsync: vi.fn() }),
@@ -359,7 +351,7 @@ describe('financial workflow responsive verification', () => {
         },
     )
 
-    it('keeps renewal dates contained and stacks settlement cards on mobile', async () => {
+    it('keeps the new loan form usable on mobile when opened from an old renewal link', async () => {
         await page.viewport(BREAKPOINTS.mobile.width, BREAKPOINTS.mobile.height)
         const screen = await render(RenewalOriginationPage, {
             props: {
@@ -371,16 +363,16 @@ describe('financial workflow responsive verification', () => {
         expectWorkspaceFitsViewport()
         expectElementsFitViewport(
             screen.getByLabelText('Release date').element(),
-            screen.getByLabelText('First payment date').element(),
+            screen.getByLabelText('Estimated first collection date').element(),
         )
         expectStacksVertically(
-            getCard(screen, 'Renewal details'),
-            getCard(screen, 'Renewal quote'),
+            getCard(screen, 'Loan details'),
+            getCard(screen, 'Loan quote'),
         )
         await screen.unmount()
     })
 
-    it('stacks company-fund metrics while keeping the capital ledger scroll local', async () => {
+    it('stacks company-fund metrics while keeping fund history scroll local', async () => {
         await page.viewport(BREAKPOINTS.mobile.width, BREAKPOINTS.mobile.height)
         const screen = await render(CompanyFundPage, {
             props: { role: 'owner' },
@@ -389,8 +381,13 @@ describe('financial workflow responsive verification', () => {
         expectWorkspaceFitsViewport()
         expectStacksVertically(
             getCard(screen, 'Available cash'),
-            getCard(screen, 'Outstanding principal'),
+            getCard(screen, 'Loan money still owed'),
         )
+        const history = screen.getByRole('table', {
+            name: 'Company fund history',
+        })
+        await expect.element(history.getByText('Starting amount')).toBeVisible()
+        await expect.element(history.getByText('Money in')).toBeVisible()
         expectTableFitsViewport(screen)
         await screen.unmount()
     })
@@ -434,7 +431,7 @@ describe('financial workflow responsive verification', () => {
         expectWorkspaceFitsViewport()
         expectElementsFitViewport(
             getCard(screen, 'Available cash'),
-            getCard(screen, 'Outstanding principal'),
+            getCard(screen, 'Loan money still owed'),
         )
         expectTableFitsViewport(screen)
         await screen.unmount()

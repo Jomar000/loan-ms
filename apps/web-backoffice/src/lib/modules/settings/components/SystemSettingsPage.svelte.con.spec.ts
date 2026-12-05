@@ -62,7 +62,6 @@ function createSettings() {
         borrowerTagPolicy: {
             allowManualOverride: true,
             automaticTaggingEnabled: true,
-            blockNewLoanForScammer: false,
             daily: {
                 badPayerMaximumMissedInstallments: 6,
                 goodPayerMaximumMissedInstallments: 2,
@@ -73,9 +72,7 @@ function createSettings() {
                 goodPayerMaximumMissedInstallments: 2,
                 scammerMinimumMissedInstallments: 7,
             },
-            requireBadPayerRenewalApproval: true,
             requireOverrideReason: true,
-            requireScammerRenewalApproval: true,
             showHistoricalWorstTag: true,
             weekly: {
                 badPayerMaximumMissedInstallments: 6,
@@ -90,30 +87,36 @@ function createSettings() {
             'WEEKLY',
             'MONTHLY',
         ],
-        requireRenewalApproval: true,
         version: 0,
     }
 }
 
 describe('System settings page', () => {
     it('saves a privileged user update with an idempotency key and expected version', async () => {
-        mocks.settings = createSettings()
+        const { version, ...settings } = createSettings()
+        mocks.settings = { ...settings, version }
         const screen = await render(SystemSettingsPage, {
             props: { role: 'admin' },
         })
 
+        await expect
+            .element(
+                screen.getByRole('checkbox', {
+                    name: /block new loans|renewal approval/i,
+                }),
+            )
+            .not.toBeInTheDocument()
         await screen.getByRole('button', { name: 'Save settings' }).click()
         await screen.getByRole('button', { name: 'Save new version' }).click()
 
         await expect
             .poll(() => mocks.update)
-            .toHaveBeenCalledWith(
-                expect.objectContaining({
-                    expectedVersion: 0,
-                    allowPartialPayments: false,
-                    idempotencyKey: '019936e2-b837-7000-8000-000000000501',
-                }),
-            )
+            .toHaveBeenCalledWith({
+                ...settings,
+                expectedVersion: version,
+                allowPartialPayments: false,
+                idempotencyKey: '019936e2-b837-7000-8000-000000000501',
+            })
     })
 })
 

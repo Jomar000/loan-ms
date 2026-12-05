@@ -64,11 +64,14 @@ export const roundingModeSchema = z.enum([
 
 const formulaProfilePolicySchema = z.object({
     allowRenewalPrincipalChange: z.boolean(),
-    minimumRenewalCompletedInstallments: field.vInt({
-        fieldName: 'Minimum renewal completed installments',
-        min: 0,
-        max: MAX_INSTALLMENT_COUNT,
-    }),
+    // Accepted for clients that still send the retired renewal setting.
+    minimumRenewalCompletedInstallments: field
+        .vInt({
+            fieldName: 'Minimum renewal completed installments',
+            min: 0,
+            max: MAX_INSTALLMENT_COUNT,
+        })
+        .optional(),
     partialCreditPolicy: partialCreditPolicySchema,
     renewalSettlementMethod: renewalSettlementMethodSchema,
     roundingMode: roundingModeSchema,
@@ -113,25 +116,13 @@ const fixedAmountFormulaProfileInputSchema = formulaProfileBaseSchema
     .extend(formulaProfilePolicySchema.shape)
     .strict()
 
-export const calculationFormulaProfileInputSchema = z
-    .discriminatedUnion('interestMethod', [
+export const calculationFormulaProfileInputSchema = z.discriminatedUnion(
+    'interestMethod',
+    [
         fixedAmountFormulaProfileInputSchema,
         flatPercentageFormulaProfileInputSchema,
-    ])
-    .check((ctx) => {
-        if (
-            ctx.value.minimumRenewalCompletedInstallments >
-            ctx.value.installmentCount
-        ) {
-            ctx.issues.push({
-                code: 'custom',
-                input: ctx.value.minimumRenewalCompletedInstallments,
-                message:
-                    'Minimum renewal completed installments must not exceed installment count.',
-                path: ['minimumRenewalCompletedInstallments'],
-            })
-        }
-    })
+    ],
+)
 
 const formulaProfileFiltersSchema = z.object({
     isActive: z.boolean().optional(),

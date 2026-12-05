@@ -30,7 +30,6 @@ const profileInput = (version: number, interestRateBasisPoints = 2_000) => ({
     installmentCount: 60,
     interestMethod: 'FLAT_PERCENTAGE' as const,
     interestRateBasisPoints,
-    minimumRenewalCompletedInstallments: 20,
     name: '__TEST-Standard Formula',
     partialCreditPolicy: 'CARRY_FORWARD' as const,
     paymentFrequency: 'DAILY' as const,
@@ -154,8 +153,8 @@ describe('Formula profile management API', () => {
         expect(ownerJson.data).toMatchObject({
             completedInstallmentCount: 28,
             partialPaymentCreditMinor: 8_000,
-            renewalCashReleaseMinor: 252_000,
-            renewalSettlementBalanceMinor: 448_000,
+            renewalCashReleaseMinor: 700_000,
+            renewalSettlementBalanceMinor: 0,
             totalPayableMinor: 840_000,
         })
         expect(memberResponse.status).toBe(403)
@@ -164,7 +163,10 @@ describe('Formula profile management API', () => {
     it('creates one immutable inactive version and safely replays the same request', async () => {
         const idempotencyKey = uuidv7()
         const body = {
-            formulaProfile: profileInput(1),
+            formulaProfile: {
+                ...profileInput(1),
+                minimumRenewalCompletedInstallments: 90,
+            },
             idempotencyKey,
         }
         const first = await postTestingRequest(
@@ -192,6 +194,7 @@ describe('Formula profile management API', () => {
         expect(firstJson.data).toMatchObject({
             isActive: false,
             isDefault: false,
+            minimumRenewalCompletedInstallments: 0,
             name: '__TEST-Standard Formula',
             version: 1,
         })
@@ -204,6 +207,8 @@ describe('Formula profile management API', () => {
         const persisted = await dbClient(env.LOANMSBOFC_D1)
             .select({
                 idempotencyKey: dbSchema.loanFormulaProfile.idempotencyKey,
+                minCompletedInstallments:
+                    dbSchema.loanFormulaProfile.minCompletedInstallments,
                 requestFingerprint:
                     dbSchema.loanFormulaProfile.requestFingerprint,
             })
@@ -223,6 +228,7 @@ describe('Formula profile management API', () => {
         expect(persisted).toEqual([
             {
                 idempotencyKey,
+                minCompletedInstallments: 0,
                 requestFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
             },
         ])

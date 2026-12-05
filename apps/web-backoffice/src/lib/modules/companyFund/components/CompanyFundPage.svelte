@@ -39,6 +39,7 @@
         createCompanyFundSummaryQuery,
         createManualFundTransactionMutation,
     } from '../queries'
+    import type { CapitalTransaction } from '../types'
     ////////////////////
     // 01. Properties //
     ////////////////////
@@ -53,6 +54,24 @@
         offset: 0,
         sortOrder: 'desc' as const,
     }
+    const transactionLabels: Record<string, string> = {
+        ADJUSTMENT: 'Balance correction',
+        CAPITAL_INJECTION: 'Money added',
+        CAPITAL_WITHDRAWAL: 'Money withdrawn',
+        EXPENSE: 'Company expense',
+        INTEREST_COLLECTION: 'Interest payment',
+        LOAN_PRINCIPAL_RELEASE: 'Money lent',
+        OPENING_CAPITAL: 'Starting amount',
+        PRINCIPAL_COLLECTION: 'Loan amount repaid',
+        REFUND: 'Money refunded',
+        RENEWAL_PARTIAL_CREDIT_TRANSFER: 'Payment credit moved to renewed loan',
+        RENEWAL_RELEASE: 'Money lent on renewal',
+        RENEWAL_SETTLEMENT_INTEREST: 'Interest covered by renewal',
+        RENEWAL_SETTLEMENT_PRINCIPAL: 'Loan amount covered by renewal',
+        WRITE_OFF: 'Unpaid loan loss',
+    }
+    const retrySaveMessage =
+        'Try saving again with the same details. The last save is still unconfirmed.'
     const setupIdempotencyKey = createIdempotencyKeyLifecycle()
     const injectionIdempotencyKey = createIdempotencyKeyLifecycle()
     const withdrawalIdempotencyKey = createIdempotencyKeyLifecycle()
@@ -157,15 +176,13 @@
         const input = toSetupInput(setupDraft)
         if (!input) {
             toast.error(
-                'Enter a fund name, a valid opening capital amount, and a transaction date.',
+                'Enter a fund name, a 3-letter currency code, a starting amount above zero, and a date.',
             )
             return
         }
         const claim = setupIdempotencyKey.claim(input)
         if (!claim.ok) {
-            toast.error(
-                'Retry the unresolved request without changing its details.',
-            )
+            toast.error(retrySaveMessage)
             return
         }
         isSettingUp = true
@@ -175,13 +192,11 @@
                 idempotencyKey: claim.key,
             })
             setupIdempotencyKey.confirmSuccess()
-            toast.success(
-                'Opening capital was configured and posted to the capital ledger.',
-            )
+            toast.success('Company fund set up successfully.')
             handleSetupOpenChange(false)
         } catch (error) {
             toast.error(
-                getErrorMessage(error, 'Could not configure opening capital.'),
+                getErrorMessage(error, 'Could not set up the company fund.'),
             )
         } finally {
             isSettingUp = false
@@ -193,15 +208,13 @@
         const input = toMovementInput(injectionDraft)
         if (!input) {
             toast.error(
-                'Enter a valid capital amount, reason, and transaction date.',
+                'Enter an amount above zero, a date, and a reason with at least 3 characters.',
             )
             return
         }
         const claim = injectionIdempotencyKey.claim(input)
         if (!claim.ok) {
-            toast.error(
-                'Retry the unresolved request without changing its details.',
-            )
+            toast.error(retrySaveMessage)
             return
         }
         isInjecting = true
@@ -211,10 +224,12 @@
                 idempotencyKey: claim.key,
             })
             injectionIdempotencyKey.confirmSuccess()
-            toast.success('Capital injection was posted to the ledger.')
+            toast.success('Money added to the fund.')
             handleInjectionOpenChange(false)
         } catch (error) {
-            toast.error(getErrorMessage(error, 'Could not inject capital.'))
+            toast.error(
+                getErrorMessage(error, 'Could not record the money added.'),
+            )
         } finally {
             isInjecting = false
         }
@@ -225,15 +240,13 @@
         const input = toMovementInput(withdrawalDraft)
         if (!input) {
             toast.error(
-                'Enter a valid withdrawal amount, reason, and transaction date.',
+                'Enter an amount above zero, a date, and a reason with at least 3 characters.',
             )
             return
         }
         const claim = withdrawalIdempotencyKey.claim(input)
         if (!claim.ok) {
-            toast.error(
-                'Retry the unresolved request without changing its details.',
-            )
+            toast.error(retrySaveMessage)
             return
         }
         isWithdrawing = true
@@ -243,10 +256,12 @@
                 idempotencyKey: claim.key,
             })
             withdrawalIdempotencyKey.confirmSuccess()
-            toast.success('Capital withdrawal was posted to the ledger.')
+            toast.success('Withdrawal recorded.')
             handleWithdrawalOpenChange(false)
         } catch (error) {
-            toast.error(getErrorMessage(error, 'Could not withdraw capital.'))
+            toast.error(
+                getErrorMessage(error, 'Could not record the withdrawal.'),
+            )
         } finally {
             isWithdrawing = false
         }
@@ -257,15 +272,13 @@
         const input = toManualInput(manualDraft)
         if (!input) {
             toast.error(
-                'Enter a valid amount, reason, transaction type, and date.',
+                'Enter an amount above zero, a date, and a reason with at least 3 characters.',
             )
             return
         }
         const claim = manualIdempotencyKey.claim(input)
         if (!claim.ok) {
-            toast.error(
-                'Retry the unresolved request without changing its details.',
-            )
+            toast.error(retrySaveMessage)
             return
         }
         isPostingManual = true
@@ -275,11 +288,11 @@
                 idempotencyKey: claim.key,
             })
             manualIdempotencyKey.confirmSuccess()
-            toast.success('The audited fund entry was posted to the ledger.')
+            toast.success('Fund change saved.')
             handleManualOpenChange(false)
         } catch (error) {
             toast.error(
-                getErrorMessage(error, 'Could not post the fund entry.'),
+                getErrorMessage(error, 'Could not save the fund change.'),
             )
         } finally {
             isPostingManual = false
@@ -288,6 +301,17 @@
     /////////////////
     // 10. Helpers //
     /////////////////
+    function getTransactionLabel(transaction: CapitalTransaction) {
+        const { direction, transactionType } = transaction
+        if (direction === 'OUT') {
+            if (transactionType === 'PRINCIPAL_COLLECTION')
+                return 'Loan repayment reversed'
+            if (transactionType === 'INTEREST_COLLECTION')
+                return 'Interest payment reversed'
+        }
+        return transactionLabels[transactionType] ?? 'Other fund activity'
+    }
+
     function createSetupDraft() {
         return {
             currency: 'PHP',
@@ -402,8 +426,7 @@
                     Company fund
                 </h1>
                 <p class="mt-1 text-xs/5 text-zinc-500 dark:text-zinc-400">
-                    Cash, capital, principal recovery, and earnings are derived
-                    from the immutable capital ledger.
+                    Track the money your company uses to lend.
                 </p>
             </div>
             {#if summary?.fundPublicId}
@@ -417,7 +440,7 @@
                             class="size-3.5"
                             data-icon="inline-start"
                         />
-                        Inject capital
+                        Add money
                     </Button>
                     <Button
                         class="h-8 border-zinc-200 bg-white px-2.5 text-xs shadow-none hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:border-amber-500/40 dark:hover:bg-amber-500/10 dark:hover:text-amber-300"
@@ -429,7 +452,7 @@
                             class="size-3.5"
                             data-icon="inline-start"
                         />
-                        Record fund entry
+                        Record expense or other change
                     </Button>
                     {#if role === 'owner'}
                         <Button
@@ -442,7 +465,7 @@
                                 class="size-3.5"
                                 data-icon="inline-start"
                             />
-                            Withdraw capital
+                            Withdraw money
                         </Button>
                     {/if}
                 </div>
@@ -486,10 +509,12 @@
                 class="rounded-xl border border-dashed border-amber-200 bg-amber-50/30 py-8 dark:border-amber-500/20 dark:bg-amber-500/5"
             >
                 <Empty.Header>
-                    <Empty.Title>Opening capital is not configured</Empty.Title>
+                    <Empty.Title
+                        >Your company fund is ready to set up</Empty.Title
+                    >
                     <Empty.Description>
-                        Set up the primary company fund before posting loan
-                        releases, payments, reversals, renewals, or refunds.
+                        Enter your starting amount before releasing loans or
+                        recording payments.
                     </Empty.Description>
                 </Empty.Header>
                 <Empty.Content>
@@ -498,7 +523,7 @@
                         onclick={() => (setupOpen = true)}
                         size="sm"
                     >
-                        Configure opening capital
+                        Set up fund
                     </Button>
                 </Empty.Content>
             </Empty.Root>
@@ -528,13 +553,16 @@
                     <Card.Description
                         class="text-[10px] font-semibold tracking-wider uppercase"
                     >
-                        Outstanding principal
+                        Loan money still owed
                     </Card.Description>
                     <Card.Title
                         class="font-mono text-base font-semibold tabular-nums"
                     >
                         {formatCurrency(summary.outstandingPrincipalMinor)}
                     </Card.Title>
+                    <Card.Description class="text-xs">
+                        Borrowed money still to be repaid, before interest.
+                    </Card.Description>
                 </Card.Header>
             </Card.Root>
             <Card.Root
@@ -544,7 +572,7 @@
                     <Card.Description
                         class="text-[10px] font-semibold tracking-wider uppercase"
                     >
-                        Interest collected
+                        Interest received
                     </Card.Description>
                     <Card.Title
                         class="font-mono text-base font-semibold tabular-nums"
@@ -560,13 +588,16 @@
                     <Card.Description
                         class="text-[10px] font-semibold tracking-wider uppercase"
                     >
-                        Net earnings
+                        Earnings after costs
                     </Card.Description>
                     <Card.Title
                         class="font-mono text-base font-semibold tabular-nums"
                     >
                         {formatCurrency(summary.netEarningsMinor)}
                     </Card.Title>
+                    <Card.Description class="text-xs">
+                        Interest received minus expenses and unpaid loan losses.
+                    </Card.Description>
                 </Card.Header>
             </Card.Root>
         </div>
@@ -577,7 +608,7 @@
                 <p
                     class="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
-                    Opening capital
+                    Starting amount
                 </p>
                 <p
                     class="mt-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums dark:text-zinc-100"
@@ -589,7 +620,7 @@
                 <p
                     class="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
-                    Additional capital
+                    Money added since setup
                 </p>
                 <p
                     class="mt-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums dark:text-zinc-100"
@@ -601,7 +632,7 @@
                 <p
                     class="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
-                    Principal recovered
+                    Loan amount repaid
                 </p>
                 <p
                     class="mt-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums dark:text-zinc-100"
@@ -613,7 +644,7 @@
                 <p
                     class="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
-                    Principal released
+                    Money lent
                 </p>
                 <p
                     class="mt-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums dark:text-zinc-100"
@@ -637,7 +668,7 @@
                 <p
                     class="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
                 >
-                    Write-offs
+                    Unpaid loan losses
                 </p>
                 <p
                     class="mt-1 font-mono text-xs font-semibold text-zinc-900 tabular-nums dark:text-zinc-100"
@@ -654,16 +685,16 @@
             class="shrink-0 border-b border-zinc-100 px-4 py-3 dark:border-zinc-800"
         >
             <h2 class="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                Capital ledger
+                Fund history
             </h2>
             <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                Immutable fund movements and audited capital activity.
+                Shows up to {transactionRequest.limit} recent records.
             </p>
         </div>
         {#if transactionsQuery.isPending}
             <div
                 class="flex min-h-0 flex-1 flex-col gap-2 p-3"
-                aria-label="Loading capital ledger"
+                aria-label="Loading fund history"
             >
                 <div
                     class="grid shrink-0 grid-cols-5 gap-3 border-b border-zinc-100 px-3 pb-2 dark:border-zinc-800"
@@ -683,8 +714,7 @@
                     variant="destructive"
                 >
                     <AlertCircleIcon />
-                    <Alert.Title>Capital ledger could not be loaded</Alert.Title
-                    >
+                    <Alert.Title>Fund history could not be loaded</Alert.Title>
                     <Alert.Description
                         class="flex flex-wrap items-center gap-2"
                     >
@@ -710,10 +740,10 @@
                     class="min-h-full w-full rounded-xl border border-dashed border-amber-200 bg-amber-50/30 py-8 dark:border-amber-500/20 dark:bg-amber-500/5"
                 >
                     <Empty.Header>
-                        <Empty.Title>No capital transactions yet</Empty.Title>
+                        <Empty.Title>No fund activity yet</Empty.Title>
                         <Empty.Description>
-                            Opening capital and later financial postings will
-                            appear here.
+                            Your starting amount and later changes will appear
+                            here.
                         </Empty.Description>
                     </Empty.Header>
                 </Empty.Root>
@@ -722,7 +752,7 @@
             <div class="max-h-[min(60vh,40rem)] min-h-48 table-scroll flex-1">
                 <Table.Root class="min-w-[760px] text-xs">
                     <Table.Caption class="sr-only"
-                        >Capital ledger transactions</Table.Caption
+                        >Company fund history</Table.Caption
                     >
                     <Table.Header
                         class="sticky top-0 z-10 bg-zinc-50/95 backdrop-blur-sm dark:bg-[#1b1b1b]/95"
@@ -736,15 +766,15 @@
                             >
                             <Table.Head
                                 class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
-                                >Type</Table.Head
+                                >What happened</Table.Head
                             >
                             <Table.Head
                                 class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
-                                >Reference</Table.Head
+                                >Reference number</Table.Head
                             >
                             <Table.Head
                                 class="h-9 px-3 text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
-                                >Direction</Table.Head
+                                >Effect on fund</Table.Head
                             >
                             <Table.Head
                                 class="h-9 px-3 text-right text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
@@ -766,7 +796,7 @@
                                     <span
                                         class="inline-flex h-6 items-center rounded-md border border-zinc-200 bg-zinc-50 px-2 text-[10px] font-semibold tracking-wide text-zinc-600 uppercase dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                                     >
-                                        {transaction.transactionType}
+                                        {getTransactionLabel(transaction)}
                                     </span>
                                 </Table.Cell>
                                 <Table.Cell
@@ -779,7 +809,9 @@
                                     <span
                                         class="inline-flex h-6 items-center rounded-full border border-zinc-200 bg-zinc-50 px-2 text-[10px] font-semibold tracking-wide text-zinc-600 uppercase dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
                                     >
-                                        {transaction.direction}
+                                        {transaction.direction === 'IN'
+                                            ? 'Money in'
+                                            : 'Money out'}
                                     </span>
                                 </Table.Cell>
                                 <Table.Cell
@@ -804,10 +836,10 @@
             onsubmit={handleSetup}
         >
             <Dialog.Header>
-                <Dialog.Title>Configure opening capital</Dialog.Title>
+                <Dialog.Title>Set up company fund</Dialog.Title>
                 <Dialog.Description>
-                    This creates the primary company fund and its first
-                    immutable ledger entry. It can only be done once.
+                    You can only set up the fund once. Check the starting amount
+                    and date before saving.
                 </Dialog.Description>
             </Dialog.Header>
             <Field.Group>
@@ -825,7 +857,7 @@
                 <div class="grid gap-4 sm:grid-cols-2">
                     <Field.Field>
                         <Field.Label for="company-fund-currency"
-                            >Currency</Field.Label
+                            >Currency code</Field.Label
                         >
                         <Input
                             class="h-9"
@@ -835,10 +867,13 @@
                             maxlength={3}
                             required
                         />
+                        <Field.Description
+                            >PHP means Philippine pesos.</Field.Description
+                        >
                     </Field.Field>
                     <Field.Field>
                         <Field.Label for="company-fund-opening-capital"
-                            >Opening capital (PHP)</Field.Label
+                            >Starting amount</Field.Label
                         >
                         <Input
                             class="h-9"
@@ -855,7 +890,7 @@
                 </div>
                 <Field.Field>
                     <Field.Label for="company-fund-opening-date"
-                        >Transaction date</Field.Label
+                        >Start date</Field.Label
                     >
                     <Input
                         class="h-9"
@@ -879,7 +914,7 @@
                     type="submit"
                     >{#if isSettingUp}<Spinner
                             data-icon="inline-start"
-                        />{/if}Configure fund</Button
+                        />{/if}Save starting amount</Button
                 >
             </Dialog.Footer>
         </form>
@@ -894,16 +929,16 @@
             onsubmit={handleInjection}
         >
             <Dialog.Header>
-                <Dialog.Title>Inject capital</Dialog.Title>
+                <Dialog.Title>Add money</Dialog.Title>
                 <Dialog.Description
-                    >Record additional capital received by the company fund. The
-                    entry is immutable after posting.</Dialog.Description
+                    >Record money put into the fund. Once saved, this record is
+                    permanent.</Dialog.Description
                 >
             </Dialog.Header>
             <Field.Group>
                 <Field.Field>
                     <Field.Label for="capital-injection-amount"
-                        >Capital amount (PHP)</Field.Label
+                        >Amount added (PHP)</Field.Label
                     >
                     <Input
                         class="h-9"
@@ -919,7 +954,7 @@
                 </Field.Field>
                 <Field.Field>
                     <Field.Label for="capital-injection-date"
-                        >Transaction date</Field.Label
+                        >Date money was added</Field.Label
                     >
                     <Input
                         class="h-9"
@@ -958,8 +993,7 @@
                         required
                     />
                     <Field.Description
-                        >Include the source or approval context for the audit
-                        record.</Field.Description
+                        >Say where the money came from or who approved it.</Field.Description
                     >
                 </Field.Field>
             </Field.Group>
@@ -975,7 +1009,7 @@
                     type="submit"
                     >{#if isInjecting}<Spinner
                             data-icon="inline-start"
-                        />{/if}Post capital injection</Button
+                        />{/if}Save</Button
                 >
             </Dialog.Footer>
         </form>
@@ -993,12 +1027,10 @@
                 onsubmit={handleWithdrawal}
             >
                 <AlertDialog.Header>
-                    <AlertDialog.Title
-                        >Withdraw company capital?</AlertDialog.Title
-                    >
+                    <AlertDialog.Title>Withdraw money</AlertDialog.Title>
                     <AlertDialog.Description
-                        >This irreversible cash-out entry is limited to owners
-                        and cannot exceed available company cash.</AlertDialog.Description
+                        >You can withdraw up to the cash available in the fund.
+                        Once saved, this record is permanent.</AlertDialog.Description
                     >
                 </AlertDialog.Header>
                 <Field.Group>
@@ -1020,7 +1052,7 @@
                     </Field.Field>
                     <Field.Field>
                         <Field.Label for="capital-withdrawal-date"
-                            >Transaction date</Field.Label
+                            >Date money was withdrawn</Field.Label
                         >
                         <Input
                             class="h-9"
@@ -1059,8 +1091,8 @@
                             required
                         />
                         <Field.Description
-                            >State the purpose and authorization for this
-                            audited withdrawal.</Field.Description
+                            >Say why the money was withdrawn and who approved
+                            it.</Field.Description
                         >
                     </Field.Field>
                 </Field.Group>
@@ -1077,7 +1109,7 @@
                         variant="destructive"
                         >{#if isWithdrawing}<Spinner
                                 data-icon="inline-start"
-                            />{/if}Withdraw capital</Button
+                            />{/if}Save withdrawal</Button
                     >
                 </AlertDialog.Footer>
             </form>
@@ -1093,48 +1125,59 @@
             onsubmit={handleManualTransaction}
         >
             <AlertDialog.Header>
-                <AlertDialog.Title>Record fund entry</AlertDialog.Title>
+                <AlertDialog.Title
+                    >Record expense or other change</AlertDialog.Title
+                >
                 <AlertDialog.Description>
-                    Expenses, write-offs, and adjustments are immutable audited
-                    ledger entries. Confirm the type, direction, and reason
-                    before posting.
+                    Record a company expense, loan money you no longer expect to
+                    collect, or a balance correction. Saved records are
+                    permanent.
                 </AlertDialog.Description>
             </AlertDialog.Header>
             <Field.Group>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <Field.Field>
                         <Field.Label for="manual-fund-type"
-                            >Transaction type</Field.Label
+                            >What happened?</Field.Label
                         >
                         <select
                             class="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
                             id="manual-fund-type"
+                            aria-describedby={manualDraft.transactionType !==
+                            'ADJUSTMENT'
+                                ? 'manual-fund-effect'
+                                : undefined}
                             bind:value={manualDraft.transactionType}
                             disabled={isPostingManual}
                         >
-                            <option value="EXPENSE">Expense</option>
-                            <option value="WRITE_OFF">Write-off</option>
-                            <option value="ADJUSTMENT">Adjustment</option>
+                            <option value="EXPENSE">Company expense</option>
+                            <option value="WRITE_OFF">Unpaid loan loss</option>
+                            <option value="ADJUSTMENT"
+                                >Balance correction</option
+                            >
                         </select>
+                        {#if manualDraft.transactionType !== 'ADJUSTMENT'}
+                            <Field.Description id="manual-fund-effect">
+                                This reduces the money available in the fund.
+                            </Field.Description>
+                        {/if}
                     </Field.Field>
-                    <Field.Field>
-                        <Field.Label for="manual-fund-direction"
-                            >Direction</Field.Label
-                        >
-                        <select
-                            class="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-                            id="manual-fund-direction"
-                            bind:value={manualDraft.direction}
-                            disabled={isPostingManual ||
-                                manualDraft.transactionType !== 'ADJUSTMENT'}
-                        >
-                            <option value="OUT">Cash out</option>
-                            <option value="IN">Cash in</option>
-                        </select>
-                        <Field.Description>
-                            Expense and write-off entries are always cash out.
-                        </Field.Description>
-                    </Field.Field>
+                    {#if manualDraft.transactionType === 'ADJUSTMENT'}
+                        <Field.Field>
+                            <Field.Label for="manual-fund-direction"
+                                >Effect on fund</Field.Label
+                            >
+                            <select
+                                class="h-9 rounded-md border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/20 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                                id="manual-fund-direction"
+                                bind:value={manualDraft.direction}
+                                disabled={isPostingManual}
+                            >
+                                <option value="OUT">Take money out</option>
+                                <option value="IN">Put money in</option>
+                            </select>
+                        </Field.Field>
+                    {/if}
                 </div>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <Field.Field>
@@ -1155,7 +1198,7 @@
                     </Field.Field>
                     <Field.Field>
                         <Field.Label for="manual-fund-date"
-                            >Transaction date</Field.Label
+                            >Date it happened</Field.Label
                         >
                         <Input
                             class="h-9"
@@ -1207,7 +1250,7 @@
                     variant="destructive"
                     >{#if isPostingManual}<Spinner
                             data-icon="inline-start"
-                        />{/if}Post audited entry</Button
+                        />{/if}Save change</Button
                 >
             </AlertDialog.Footer>
         </form>

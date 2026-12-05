@@ -50,7 +50,6 @@
         installmentCount: number
         interestMethod: 'FIXED_AMOUNT' | 'FLAT_PERCENTAGE'
         interestRatePercent: number
-        minimumRenewalCompletedInstallments: number
         name: string
         partialCreditPolicy:
             'APPLY_TO_SETTLEMENT' | 'CARRY_FORWARD' | 'MANUAL_REVIEW' | 'REFUND'
@@ -128,15 +127,6 @@
             : generatedTerm * termDaysPerUnit(draft.paymentFrequency),
     )
 
-    const renewalInstallmentMaximum = $derived(
-        Math.max(0, generatedTerm ?? (Number(draft.installmentCount) || 0)),
-    )
-
-    const hasInvalidRenewalMinimum = $derived(
-        Number(draft.minimumRenewalCompletedInstallments) >
-            renewalInstallmentMaximum,
-    )
-
     const termUnit = $derived(
         (legacyTermInDays && scheduleMode === 'MANUAL') ||
             draft.paymentFrequency === 'DAILY'
@@ -150,10 +140,6 @@
         scheduleMode === 'COLLECTION'
             ? 'The term is calculated from the principal, interest, and collection per payment. Monthly terms use 30 accounting days per month, while due dates follow calendar months.'
             : 'Set the repayment length and installment count. Monthly terms use 30 accounting days per month, while due dates follow calendar months.',
-    )
-
-    const renewalMinimumHelp = $derived(
-        `Set how many installments must be complete before renewal. Enter 0 to ${renewalInstallmentMaximum}.`,
     )
 
     const settlementHelp = $derived(
@@ -271,8 +257,6 @@
             installmentCount: profile.installmentCount,
             interestMethod: profile.interestMethod,
             interestRatePercent: profile.interestRateBasisPoints / 100,
-            minimumRenewalCompletedInstallments:
-                profile.minimumRenewalCompletedInstallments,
             name: profile.name,
             partialCreditPolicy: profile.partialCreditPolicy,
             paymentFrequency: profile.paymentFrequency,
@@ -311,20 +295,6 @@
         createKey.abandonAttempt()
     }
 
-    function handleInstallmentCountInput() {
-        handleCalculationChange()
-
-        if (
-            Number.isInteger(renewalInstallmentMaximum) &&
-            renewalInstallmentMaximum >= 1 &&
-            Number(draft.minimumRenewalCompletedInstallments) >
-                renewalInstallmentMaximum
-        ) {
-            draft.minimumRenewalCompletedInstallments =
-                renewalInstallmentMaximum
-        }
-    }
-
     function handlePaymentFrequencyChange(event: Event) {
         handleCalculationChange()
 
@@ -339,8 +309,6 @@
 
         draft.termDays = termLength * daysPerUnit
         draft.installmentCount = termLength
-
-        handleInstallmentCountInput()
     }
 
     function handleTermLengthInput(event: Event) {
@@ -354,7 +322,6 @@
 
         if (draft.paymentFrequency !== 'DAILY' && !legacyTermInDays) {
             draft.installmentCount = termLength
-            handleInstallmentCountInput()
         }
     }
 
@@ -399,11 +366,6 @@
         event.preventDefault()
 
         if (isActing) return
-
-        if (hasInvalidRenewalMinimum) {
-            saveError = `Minimum payments before renewal must be between 0 and ${renewalInstallmentMaximum}.`
-            return
-        }
 
         const formulaProfile = toFormulaInput()
 
@@ -619,7 +581,6 @@
             installmentCount: 60,
             interestMethod: 'FLAT_PERCENTAGE',
             interestRatePercent: 20,
-            minimumRenewalCompletedInstallments: 30,
             name: 'Sample daily loan',
             partialCreditPolicy: 'CARRY_FORWARD',
             paymentFrequency: 'DAILY',
@@ -648,8 +609,6 @@
             return null
         }
 
-        if (hasInvalidRenewalMinimum) return null
-
         const common = {
             allowRenewalPrincipalChange: draft.allowRenewalPrincipalChange,
             collectionAmountMinor:
@@ -658,9 +617,6 @@
                     : null,
             effectiveDate: draft.effectiveDate,
             installmentCount: generatedTerm ?? Number(draft.installmentCount),
-            minimumRenewalCompletedInstallments: Number(
-                draft.minimumRenewalCompletedInstallments,
-            ),
             name: draft.name.trim(),
             partialCreditPolicy: draft.partialCreditPolicy,
             paymentFrequency: draft.paymentFrequency,
@@ -1361,7 +1317,7 @@
                                         bind:value={draft.installmentCount}
                                         disabled={isActing}
                                         min="1"
-                                        oninput={handleInstallmentCountInput}
+                                        oninput={handleCalculationChange}
                                         readonly={draft.paymentFrequency !==
                                             'DAILY' && !legacyTermInDays}
                                         required
@@ -1389,14 +1345,14 @@
                                 <h3
                                     class="text-xs font-semibold text-zinc-950 dark:text-zinc-50"
                                 >
-                                    Renewal policy
+                                    Linked renewal policy
                                 </h3>
 
                                 <p
                                     class="mt-0.5 text-[11px]/4 text-zinc-500 dark:text-zinc-400"
                                 >
-                                    Define renewal eligibility, settlement
-                                    behavior, and partial-payment handling.
+                                    Policy fields for historical linked
+                                    renewals.
                                 </p>
                             </div>
                         </header>
@@ -1416,36 +1372,6 @@
                             lg:grid-cols-2
                             dark:**:data-[slot=field-label]:text-zinc-300"
                         >
-                            <Field.Field>
-                                <FormFieldLabel
-                                    for="formula-min-renewal"
-                                    label="Minimum payments before renewal"
-                                    helpDescription={renewalMinimumHelp}
-                                />
-
-                                <Input
-                                    aria-describedby="formula-min-renewal-help"
-                                    aria-invalid={hasInvalidRenewalMinimum}
-                                    class="h-9 w-full font-mono tabular-nums"
-                                    id="formula-min-renewal"
-                                    bind:value={
-                                        draft.minimumRenewalCompletedInstallments
-                                    }
-                                    disabled={isActing}
-                                    min="0"
-                                    max={renewalInstallmentMaximum}
-                                    required
-                                    type="number"
-                                />
-
-                                {#if hasInvalidRenewalMinimum}
-                                    <Field.Error>
-                                        Cannot be higher than the installment
-                                        count.
-                                    </Field.Error>
-                                {/if}
-                            </Field.Field>
-
                             <Field.Field>
                                 <FormFieldLabel
                                     for="formula-settlement"
@@ -1474,7 +1400,7 @@
                                 </NativeSelect.Root>
                             </Field.Field>
 
-                            <Field.Field class="lg:col-span-2">
+                            <Field.Field>
                                 <FormFieldLabel
                                     for="formula-credit"
                                     label="What to do with a partial payment"
@@ -1692,29 +1618,13 @@
                                         </dd>
                                     </div>
 
-                                    <div class="bg-white p-3 dark:bg-[#202020]">
-                                        <dt
-                                            class="text-[10px] font-semibold tracking-wider text-zinc-500 uppercase dark:text-zinc-400"
-                                        >
-                                            Renewal settlement
-                                        </dt>
-
-                                        <dd
-                                            class="mt-1 font-mono text-sm font-semibold text-zinc-950 tabular-nums dark:text-zinc-100"
-                                        >
-                                            {formatCurrency(
-                                                preview.renewalSettlementBalanceMinor,
-                                            )}
-                                        </dd>
-                                    </div>
-
                                     <div
                                         class="bg-amber-50/80 p-3 sm:col-span-2 dark:bg-amber-500/7"
                                     >
                                         <dt
                                             class="text-[10px] font-semibold tracking-wider text-amber-700 uppercase dark:text-amber-300"
                                         >
-                                            Renewal cash release
+                                            Cash release (principal)
                                         </dt>
 
                                         <dd

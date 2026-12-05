@@ -335,7 +335,6 @@ describe('Borrower management API', () => {
             borrowerTagPolicy: {
                 allowManualOverride: false,
                 automaticTaggingEnabled: true,
-                blockNewLoanForScammer: false,
                 daily: {
                     badPayerMaximumMissedInstallments: 6,
                     goodPayerMaximumMissedInstallments: 2,
@@ -346,9 +345,7 @@ describe('Borrower management API', () => {
                     goodPayerMaximumMissedInstallments: 2,
                     scammerMinimumMissedInstallments: 7,
                 },
-                requireBadPayerRenewalApproval: true,
                 requireOverrideReason: true,
-                requireScammerRenewalApproval: true,
                 showHistoricalWorstTag: true,
                 weekly: {
                     badPayerMaximumMissedInstallments: 6,
@@ -363,7 +360,6 @@ describe('Borrower management API', () => {
                 'WEEKLY',
                 'MONTHLY',
             ],
-            requireRenewalApproval: true,
         }
         await postTestingRequest('/api/settings/update', {
             body: {

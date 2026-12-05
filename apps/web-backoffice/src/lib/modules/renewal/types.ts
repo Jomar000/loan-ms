@@ -4,43 +4,6 @@ export type RenewalStatus =
 export type PartialCreditHandling =
     'APPLY_TO_SETTLEMENT' | 'CARRY_FORWARD' | 'MANUAL_REVIEW' | 'REFUND'
 
-export type RenewalFormulaSnapshot = {
-    fixedInterestAmountMinor: number | null
-    installmentCount: number
-    interestMethod: 'FIXED_AMOUNT' | 'FLAT_PERCENTAGE'
-    interestRateBasisPoints: number | null
-    paymentFrequency: 'DAILY' | 'MONTHLY' | 'WEEKLY'
-    roundingMode: 'DOWN' | 'HALF_UP' | 'UP'
-    termDays: number
-}
-
-export type RenewalInstallment = {
-    amountDueMinor: number
-    dueDate: string
-    installmentNumber: number
-}
-
-export type RenewalQuote = {
-    borrowerPublicId: string
-    cashReleaseAmountMinor: number
-    dailyPaymentAmountMinor: number
-    expectedCompletionDate: string
-    firstPaymentDate: string
-    installments: RenewalInstallment[]
-    interestAmountMinor: number
-    partialCreditHandling: PartialCreditHandling
-    previousLoanNumber: string
-    previousLoanPublicId: string
-    previousCompletedInstallmentCount: number
-    previousPartialCreditMinor: number
-    previousRemainingInstallmentCount: number
-    renewalFormulaSnapshot: RenewalFormulaSnapshot
-    renewalPrincipalMinor: number
-    renewalSettlementBalanceMinor: number
-    riskWarning: string | null
-    totalPayableMinor: number
-}
-
 export type Renewal = {
     approvedAt: string | null
     borrowerPublicId: string
@@ -58,17 +21,6 @@ export type Renewal = {
     renewalPrincipalMinor: number
     renewalSettlementBalanceMinor: number
     status: RenewalStatus
-}
-
-export type RenewalQuoteInput = {
-    firstPaymentDate: string
-    previousLoanPublicId: string
-    releaseDate: string
-    renewalPrincipalMinor: number
-}
-
-export type RenewalCreateInput = RenewalQuoteInput & {
-    idempotencyKey: string
 }
 
 export type RenewalFilters = {

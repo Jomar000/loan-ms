@@ -75,11 +75,6 @@ const loanPaymentFrequencyDisabled = defineError(
     'CONFLICT',
     'The selected payment frequency is disabled by system settings.',
 )
-const loanBorrowerRiskBlocked = defineError(
-    'LOAN_BORROWER_RISK_BLOCKED',
-    'CONFLICT',
-    'New loans are disabled for borrowers with the current risk tag.',
-)
 const loanLifecycleConflict = defineError(
     'LOAN_LIFECYCLE_CONFLICT',
     'CONFLICT',
@@ -102,7 +97,6 @@ type TFormulaSnapshot = {
     installmentCount: number
     interestMethod: 'FIXED_AMOUNT' | 'FLAT_PERCENTAGE'
     interestRateBasisPoints: number
-    minCompletedInstallments: number
     partialCreditPolicy:
         'APPLY_TO_SETTLEMENT' | 'CARRY_FORWARD' | 'MANUAL_REVIEW' | 'REFUND'
     paymentFrequency: 'DAILY' | 'MONTHLY' | 'WEEKLY'
@@ -295,7 +289,6 @@ async function readProduct(
             isActive: loanProduct.isActive,
             maximumPrincipalAmountMinor:
                 loanProduct.maximumPrincipalAmountMinor,
-            minCompletedInstallments: loanProduct.minCompletedInstallments,
             minimumPrincipalAmountMinor:
                 loanProduct.minimumPrincipalAmountMinor,
             name: loanProduct.name,
@@ -369,7 +362,6 @@ function loanSelection(ctx: Parameters<typeof getActiveOrganizationId>[0]) {
         ),
         maximumPrincipalAmountMinorSnapshot:
             loan.maximumPrincipalAmountMinorSnapshot,
-        minCompletedInstallments: loan.minCompletedInstallments,
         minimumPrincipalAmountMinorSnapshot:
             loan.minimumPrincipalAmountMinorSnapshot,
         partialCreditPolicy: loan.partialCreditPolicy,
@@ -456,13 +448,6 @@ async function resolveBorrower(
     if (!record || record.status !== 'ACTIVE') {
         throw new AppError(loanBorrowerUnavailable)
     }
-    const settings = await readRuntimeSystemSettings(ctx)
-    if (
-        record.paymentTag === 'SCAMMER' &&
-        settings.borrowerTagPolicy.blockNewLoanForScammer
-    ) {
-        throw new AppError(loanBorrowerRiskBlocked)
-    }
     return record
 }
 
@@ -535,10 +520,6 @@ async function quoteLoan(
             ...product,
             installmentCount: calculation.installmentCount,
             termDays: calculation.termDays,
-            minCompletedInstallments: Math.min(
-                product.minCompletedInstallments,
-                calculation.installmentCount,
-            ),
         },
     }
 }
@@ -686,11 +667,11 @@ export const loansRoute = new Hono<THonoInstance>()
                                 interest_method, interest_rate_basis_points, fixed_interest_amount_minor,
                                 term_days, payment_frequency, installment_count, timezone, rounding_mode,
                                 final_installment_residue_policy, renewal_settlement_method,
-                                partial_credit_policy, min_completed_installments,
+                                partial_credit_policy,
                                 allow_renewal_principal_change, minimum_principal_amount_minor,
                                 maximum_principal_amount_minor, idempotency_key, created_by_user_id,
                                 updated_by_user_id
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             ON CONFLICT(organization_id, idempotency_key) DO NOTHING`,
                         )
                         .bind(
@@ -710,7 +691,6 @@ export const loansRoute = new Hono<THonoInstance>()
                             profile.finalInstallmentResiduePolicy,
                             profile.renewalSettlementMethod,
                             profile.partialCreditPolicy,
-                            profile.minCompletedInstallments,
                             profile.allowRenewalPrincipalChange ? 1 : 0,
                             input.minimumPrincipalMinor,
                             input.maximumPrincipalMinor,
@@ -824,11 +804,11 @@ export const loansRoute = new Hono<THonoInstance>()
                                 total_payable_amount_minor, term_days, payment_frequency, installment_count,
                                 installment_amount_minor, daily_payment_amount_minor, timezone, rounding_mode,
                                 final_installment_residue_policy, renewal_settlement_method,
-                                partial_credit_policy, min_completed_installments,
+                                partial_credit_policy,
                                 allow_renewal_principal_change, scheduled_release_date, first_payment_date,
                                 expected_completion_date, actual_outstanding_balance_minor, status,
                                 create_idempotency_key, created_by_user_id, updated_by_user_id
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?, ?, ?)
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?, ?, ?)
                             ON CONFLICT(organization_id, create_idempotency_key) DO NOTHING`,
                         )
                         .bind(
@@ -859,7 +839,6 @@ export const loansRoute = new Hono<THonoInstance>()
                             quote.product.finalInstallmentResiduePolicy,
                             quote.product.renewalSettlementMethod,
                             quote.product.partialCreditPolicy,
-                            quote.product.minCompletedInstallments,
                             quote.product.allowRenewalPrincipalChange,
                             input.releaseDate,
                             quote.installments[0]!.dueDate,

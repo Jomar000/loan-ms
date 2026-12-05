@@ -200,14 +200,12 @@ describe('loan calculation service', () => {
         const renewal = calculateRenewalQuote({
             installments: selected.installments,
             renewalPrincipalAmountCents: 1000,
-            minimumRenewalCompletedInstallments: 2,
             partialCreditPolicy: 'CARRY_FORWARD',
             renewalSettlementMethod: 'COMPLETED_INSTALLMENT_BALANCE',
         })
         expect(renewal).toMatchObject({
             completedInstallmentCount: 2,
             remainingInstallmentCount: 2,
-            isEligibleForRenewal: true,
             renewalSettlementBalanceCents: 400,
             actualOutstandingBalanceCents: 400,
         })
@@ -253,7 +251,6 @@ describe('loan calculation service', () => {
         const renewal = calculateRenewalQuote({
             installments,
             renewalPrincipalAmountCents: 1000,
-            minimumRenewalCompletedInstallments: 2,
             partialCreditPolicy: 'CARRY_FORWARD',
             renewalSettlementMethod: 'COMPLETED_INSTALLMENT_BALANCE',
         })
@@ -542,7 +539,6 @@ describe('loan calculation service', () => {
                     },
                 ],
                 renewalPrincipalAmountCents: 100,
-                minimumRenewalCompletedInstallments: 0,
                 partialCreditPolicy: 'IGNORE' as never,
                 renewalSettlementMethod: 'COMPLETED_INSTALLMENT_BALANCE',
             }),
@@ -655,7 +651,6 @@ describe('loan calculation service', () => {
         const renewal = calculateRenewalQuote({
             installments: allocation.installments,
             renewalPrincipalAmountCents: 700_000,
-            minimumRenewalCompletedInstallments: 0,
             partialCreditPolicy: 'CARRY_FORWARD',
             renewalSettlementMethod: 'COMPLETED_INSTALLMENT_BALANCE',
         })
@@ -674,11 +669,10 @@ describe('loan calculation service', () => {
             carriedForwardCreditCents: 8_000,
             cashReleaseAmountCents: 252_000,
             additionalSettlementDueCents: 0,
-            isEligibleForRenewal: true,
         })
     })
 
-    it('reports a renewal settlement shortfall rather than a negative cash release', () => {
+    it('reports a settlement shortfall without requiring manual review for zero credit', () => {
         const quote = calculateRenewalQuote({
             installments: [
                 {
@@ -689,8 +683,7 @@ describe('loan calculation service', () => {
                 },
             ],
             renewalPrincipalAmountCents: 400,
-            minimumRenewalCompletedInstallments: 0,
-            partialCreditPolicy: 'CARRY_FORWARD',
+            partialCreditPolicy: 'MANUAL_REVIEW',
             renewalSettlementMethod: 'COMPLETED_INSTALLMENT_BALANCE',
         })
 
@@ -698,6 +691,8 @@ describe('loan calculation service', () => {
             renewalSettlementBalanceCents: 500,
             cashReleaseAmountCents: 0,
             additionalSettlementDueCents: 100,
+            manualReviewCreditCents: 0,
+            requiresManualReview: false,
         })
     })
 
@@ -719,14 +714,12 @@ describe('loan calculation service', () => {
         const exactOutstanding = calculateRenewalQuote({
             installments,
             renewalPrincipalAmountCents: 200,
-            minimumRenewalCompletedInstallments: 1,
             partialCreditPolicy: 'CARRY_FORWARD',
             renewalSettlementMethod: 'EXACT_OUTSTANDING_BALANCE',
         })
         const manualReview = calculateRenewalQuote({
             installments,
             renewalPrincipalAmountCents: 200,
-            minimumRenewalCompletedInstallments: 1,
             partialCreditPolicy: 'MANUAL_REVIEW',
             renewalSettlementMethod: 'COMPLETED_INSTALLMENT_BALANCE',
         })
@@ -735,13 +728,11 @@ describe('loan calculation service', () => {
             actualOutstandingBalanceCents: 160,
             renewalSettlementBalanceCents: 160,
             cashReleaseAmountCents: 40,
-            isEligibleForRenewal: false,
         })
         expect(manualReview).toMatchObject({
             renewalSettlementBalanceCents: 200,
             manualReviewCreditCents: 40,
             requiresManualReview: true,
-            isEligibleForRenewal: false,
         })
     })
 })

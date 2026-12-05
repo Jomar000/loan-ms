@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'vitest-browser-svelte'
 
-import type { LoanInstallment } from '../types'
+import QueryTestProviders from '$lib/components/testing/QueryTestProviders.fixture.svelte'
+
+import type { LoanInstallment, LoanStatus } from '../types'
 import { formatCurrency, formatNumericDate } from '../utilities/format'
 import LoanDetailPage from './LoanDetailPage.svelte'
 
@@ -19,6 +21,7 @@ const mocks = vi.hoisted(() => {
         installments: [] as LoanInstallment[],
         refetch: vi.fn(async () => undefined),
         release: vi.fn(async () => undefined),
+        status: 'PENDING_APPROVAL' as LoanStatus,
         resolveApprove() {
             resolveApprove?.()
         },
@@ -70,7 +73,7 @@ vi.mock('../queries', () => ({
             publicId: '019936e2-b837-7000-8000-000000000101',
             releaseDate: '2026-10-03',
             releasedAt: null,
-            status: 'PENDING_APPROVAL',
+            status: mocks.status,
             totalAmountPaidMinor: 0,
             totalPayableMinor: 840_000,
         },
@@ -86,6 +89,7 @@ describe('Loan detail page', () => {
         vi.clearAllMocks()
         vi.useFakeTimers({ toFake: ['Date'] })
         vi.setSystemTime(new Date('2026-10-08T16:00:00.000Z'))
+        mocks.status = 'PENDING_APPROVAL'
         mocks.installments = [
             {
                 amountDueMinor: 14_000,
@@ -100,6 +104,28 @@ describe('Loan detail page', () => {
     afterEach(() => {
         vi.useRealTimers()
     })
+
+    it.each([
+        'ACTIVE',
+        'OVERDUE',
+    ] as const)(
+        'starts a separate loan for the borrower from a %s loan with zero completed installments',
+        async (status) => {
+            mocks.status = status
+            const publicId = '019936e2-b837-7000-8000-000000000101'
+            const screen = await render(
+                LoanDetailPage,
+                { props: { publicId, role: 'owner' } },
+                { wrapper: QueryTestProviders },
+            )
+
+            await screen.getByRole('button', { name: 'New loan' }).click()
+
+            expect(mocks.goto).toHaveBeenCalledWith(
+                '/app/owner/loans/new?borrowerPublicId=019936e2-b837-7000-8000-000000000020',
+            )
+        },
+    )
 
     it.each<{
         amountPaidMinor: number

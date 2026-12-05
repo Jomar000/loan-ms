@@ -9,7 +9,6 @@ import { v7 as uuidv7 } from 'uuid'
 import {
     allocatePaymentFifo,
     calculateLoan,
-    calculateRenewalQuote,
     createInstallmentSchedule,
     type TLoanCalculationInput,
 } from '../../services/loanCalculation/index.js'
@@ -71,7 +70,6 @@ type TFormulaProfileRow = {
     interestRateBasisPoints: number
     isActive: boolean
     isDefault: boolean
-    minCompletedInstallments: number
     name: string
     partialCreditPolicy:
         'APPLY_TO_SETTLEMENT' | 'CARRY_FORWARD' | 'MANUAL_REVIEW' | 'REFUND'
@@ -99,7 +97,6 @@ const profileSelection = (table: typeof dbSchema.loanFormulaProfile) => ({
     interestRateBasisPoints: table.interestRateBasisPoints,
     isActive: table.isActive,
     isDefault: table.isDefault,
-    minCompletedInstallments: table.minCompletedInstallments,
     name: table.name,
     partialCreditPolicy: table.partialCreditPolicy,
     paymentFrequency: table.paymentFrequency,
@@ -136,7 +133,8 @@ function profileOutput(row: TFormulaProfileRow) {
         interestRateBasisPoints: row.interestRateBasisPoints,
         isActive: row.isActive,
         isDefault: row.isDefault,
-        minimumRenewalCompletedInstallments: row.minCompletedInstallments,
+        // Keep the retired field readable by existing backoffice clients.
+        minimumRenewalCompletedInstallments: 0,
         name: row.name,
         partialCreditPolicy: row.partialCreditPolicy,
         paymentFrequency: row.paymentFrequency,
@@ -235,18 +233,9 @@ function previewCalculation(
                   actualOutstandingBalanceCents:
                       calculation.totalPayableAmountCents,
                   completedInstallmentCount: 0,
-                  installments: unpaid,
                   partialPaymentCreditCents: 0,
               }
             : allocatePaymentFifo(unpaid, input.totalPaidMinor)
-    const renewal = calculateRenewalQuote({
-        installments: allocation.installments,
-        minimumRenewalCompletedInstallments:
-            input.formulaProfile.minimumRenewalCompletedInstallments,
-        partialCreditPolicy: input.formulaProfile.partialCreditPolicy,
-        renewalPrincipalAmountCents: input.principalMinor,
-        renewalSettlementMethod: input.formulaProfile.renewalSettlementMethod,
-    })
     return {
         actualOutstandingBalanceMinor: allocation.actualOutstandingBalanceCents,
         completedInstallmentCount: allocation.completedInstallmentCount,
@@ -255,9 +244,11 @@ function previewCalculation(
         installmentResidueMinor: calculation.installmentResidueCents,
         interestAmountMinor: calculation.interestAmountCents,
         partialPaymentCreditMinor: allocation.partialPaymentCreditCents,
-        remainingInstallmentCount: renewal.remainingInstallmentCount,
-        renewalCashReleaseMinor: renewal.cashReleaseAmountCents,
-        renewalSettlementBalanceMinor: renewal.renewalSettlementBalanceCents,
+        remainingInstallmentCount:
+            calculation.installmentCount - allocation.completedInstallmentCount,
+        // Retain these response keys for older settings clients.
+        renewalCashReleaseMinor: input.principalMinor,
+        renewalSettlementBalanceMinor: 0,
         totalPayableMinor: calculation.totalPayableAmountCents,
     }
 }
@@ -331,11 +322,11 @@ async function persistProfile(
                     term_days, payment_frequency, installment_count, timezone,
                     rounding_mode, final_installment_residue_policy,
                     renewal_settlement_method, partial_credit_policy,
-                    min_completed_installments, allow_renewal_principal_change,
+                    allow_renewal_principal_change,
                     effective_at, collection_amount_minor
                 ) VALUES (?, ?, ?, ?, ?, ?, FALSE, FALSE, ?, ?, ?, ?, ?, ?,
                           'Asia/Manila', ?, 'LAST_INSTALLMENT_ABSORBS_RESIDUE',
-                          ?, ?, ?, ?, ?, ?)`,
+                          ?, ?, ?, ?, ?)`,
             )
             .bind(
                 publicId,
@@ -357,7 +348,6 @@ async function persistProfile(
                 input.roundingMode,
                 input.renewalSettlementMethod,
                 input.partialCreditPolicy,
-                input.minimumRenewalCompletedInstallments,
                 input.allowRenewalPrincipalChange,
                 Date.parse(`${input.effectiveDate}T00:00:00+08:00`),
                 input.collectionAmountMinor ?? null,
